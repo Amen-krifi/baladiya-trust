@@ -4,16 +4,25 @@ Citizens send proposals in Tunisian Darja (Arabic script), Darja in Latin
 letters ("Arabizi": nheb dhaw fil 7ouma) or French. This skill:
 
   1. normalizes the text (removes diacritics/shadda, unifies alef forms, ...)
-  2. detects the script/language: "ar", "ar-latn" (Arabizi) or "fr"
-  3. finds the category (LIGHTING, ROAD, WATER, WASTE, SCHOOL, GREEN, HEALTH, OTHER)
-     with a multilingual keyword lexicon, and a confidence score
+  2. detects the script ("ar", "ar-latn" = Arabizi, "fr") and converts it to
+     Person A's ProposalLanguage: DARJA, FRENCH or MIXED
+  3. finds the TOPIC (LIGHTING, ROAD, WATER, WASTE, SCHOOL, GREEN, HEALTH, OTHER)
+     with a multilingual keyword lexicon, and a confidence score, then converts it
+     to Person A's ProposalCategory (LIGHTING, ROADS, WATER_SANITATION, GREEN_SPACES,
+     PUBLIC_BUILDINGS, OTHER)
   4. extracts quantities ("30 lampadaires", "20 عمود", "500 m")
-  5. groups proposals of the SAME municipality and SAME category into one cluster
+  5. groups proposals of the SAME municipality and SAME topic into one cluster
   6. flags near-duplicate texts (character TF-IDF + cosine similarity >= 0.85),
      a hint of copy-paste / sybil submissions
   7. estimates the cost of every cluster with PublicWorksCostEstimator
 
-It NEVER deletes a proposal: every original text is kept for human review.
+Output fields match Person A's models:
+  - every cluster has the ProposalCluster fields (canonical_title, canonical_summary,
+    similarity_score, model_version, review_status = PENDING_REVIEW)
+  - every proposal has the Proposal fields to update (category, language, status = CLUSTERED,
+    estimated_cost_tnd, cost_model_version)
+
+It NEVER deletes a proposal: every original text is kept, and a human confirms each cluster.
 Deterministic and offline (no LLM), so it is fast and unit-testable. The LangGraph
 agent may ask the LLM for help only when the category is OTHER / low confidence.
 """
@@ -58,6 +67,24 @@ LEXICON = {
 }
 CATEGORY_ORDER = list(LEXICON)  # tie-break order
 
+MODEL_VERSION = "darja-lexicon-v1"
+
+# fine-grained topic -> Person A's ProposalCategory
+# WASTE has no category in Person A's model yet: it goes to OTHER until WASTE_COLLECTION is added.
+TOPIC_TO_CATEGORY = {
+    "LIGHTING": "LIGHTING",
+    "ROAD": "ROADS",
+    "WATER": "WATER_SANITATION",
+    "GREEN": "GREEN_SPACES",
+    "SCHOOL": "PUBLIC_BUILDINGS",
+    "HEALTH": "PUBLIC_BUILDINGS",
+    "WASTE": "OTHER",
+    "OTHER": "OTHER",
+}
+TOPIC_LABEL = {"LIGHTING": "Street lighting", "ROAD": "Roads & pavements", "WATER": "Water & sanitation",
+               "WASTE": "Waste collection", "SCHOOL": "School building", "GREEN": "Green space",
+               "HEALTH": "Health centre", "OTHER": "Other municipal work"}
+
 FRENCH_HINTS = {"le", "la", "les", "des", "du", "de", "il", "faut", "notre", "nous", "pour", "dans", "est",
                 "une", "un", "et", "quartier", "rue", "svp", "merci"}
 ARABIZI_HINTS = {"nheb", "n7eb", "nhebou", "fil", "fel", "mta3", "barcha", "ya", "khouya", "3andna", "famma",
@@ -86,7 +113,8 @@ def normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def detect_language(norm: str) -> str:
+def detect_script(norm: str) -> str:
+    """"ar" (Arabic letters), "ar-latn" (Arabizi), "fr" (French) or "unknown"."""
     arabic = len(ARABIC_LETTER.findall(norm))
     latin = len(LATIN_LETTER.findall(norm))
     if arabic == 0 and latin == 0:
@@ -97,6 +125,20 @@ def detect_language(norm: str) -> str:
     arabizi_score = len(words & ARABIZI_HINTS) + len(re.findall(r"[a-z][379][a-z]|^[379]|\s[379][a-z]", norm))
     french_score = len(words & FRENCH_HINTS)
     return "ar-latn" if arabizi_score > french_score else "fr"
+
+
+def to_proposal_language(norm: str, script: str) -> str:
+    """Person A's ProposalLanguage: DARJA, FRENCH or MIXED."""
+    arabic = len(ARABIC_LETTER.findall(norm))
+    latin = len(LATIN_LETTER.findall(norm))
+    total = arabic + latin
+    if total and min(arabic, latin) / total >= 0.2:
+        return "MIXED"  # real mix of Arabic script and Latin letters in the same text
+    if script in ("ar", "ar-latn"):
+        return "DARJA"
+    if script == "fr":
+        return "FRENCH"
+    return "MIXED"  # unknown: Person A's default value
 
 
 def _keyword_hits(norm: str, keyword: str) -> bool:
@@ -138,14 +180,17 @@ class DarjaProposalClustererSkill(BaseAgentSkill):
 
     def parse_one(self, text: str, proposal_id: str = "p0", municipality: str = "") -> dict:
         norm = normalize(text)
-        category, confidence, keywords = classify(norm)
+        topic, confidence, keywords = classify(norm)
+        script = detect_script(norm)
         return {
             "proposal_id": str(proposal_id),
             "municipality": municipality,
             "original_text": text,  # kept unchanged for human review
             "normalized_text": norm,
-            "language": detect_language(norm),
-            "category": category,
+            "script": script,                                  # ar / ar-latn / fr / unknown
+            "language": to_proposal_language(norm, script),    # Proposal.language
+            "topic": topic,                                    # fine-grained (used for clustering and cost)
+            "category": TOPIC_TO_CATEGORY[topic],              # Proposal.category
             "category_confidence": confidence,
             "matched_keywords": keywords,
             "quantities": extract_quantities(norm),
@@ -171,27 +216,43 @@ class DarjaProposalClustererSkill(BaseAgentSkill):
 
         groups = defaultdict(list)
         for p in parsed:
-            groups[(p["municipality"], p["category"])].append(p)
+            groups[(p["municipality"], p["topic"])].append(p)
 
         clusters = []
-        for n, ((municipality, category), members) in enumerate(sorted(groups.items()), start=1):
-            unit = self.estimator.execute(category)["unit"]
+        for n, ((municipality, topic), members) in enumerate(sorted(groups.items()), start=1):
+            unit = self.estimator.execute(topic)["unit"]
             stated = [q["quantity"] for m in members for q in m["quantities"] if q["unit"] == unit]
             # MAX, not SUM: several citizens usually describe the SAME need
             quantity = max(stated) if stated else None
+            cost = self.estimator.execute(topic, quantity, governorate)
             representative = max(members, key=lambda m: (m["category_confidence"], len(m["matched_keywords"])))
+            languages = sorted({m["language"] for m in members})
+            cohesion = sum(m["category_confidence"] for m in members) / len(members)
             clusters.append({
                 "cluster_id": f"C{n:03d}",
                 "municipality": municipality,
-                "category": category,
+                "topic": topic,
+                "category": TOPIC_TO_CATEGORY[topic],
                 "size": len(members),
                 "proposal_ids": [m["proposal_id"] for m in members],
-                "languages": sorted({m["language"] for m in members}),
+                "languages": languages,
+                # ---- ProposalCluster fields ----
+                "canonical_title": f"{TOPIC_LABEL[topic]} - {municipality or 'unknown municipality'}",
+                "canonical_summary": (f"{len(members)} citizen proposal(s) ({', '.join(languages)}). "
+                                      f"Example: {representative['original_text'][:200]}"),
+                "similarity_score": f"{cohesion:.4f}",  # mean category confidence, 0..1 (DecimalField 5,4)
+                "model_version": MODEL_VERSION,
+                "review_status": "PENDING_REVIEW",       # a human confirms every cluster
+                # --------------------------------
                 "representative_text": representative["original_text"],
                 "near_duplicates": self._near_duplicates(members),
-                "needs_human_review": category == "OTHER" or min(m["category_confidence"] for m in members) < 0.5,
-                "cost_estimate": self.estimator.execute(category, quantity, governorate),
+                "needs_human_review": topic == "OTHER" or min(m["category_confidence"] for m in members) < 0.5,
+                "cost_estimate": cost,
             })
+            for m in members:  # Proposal fields to update after clustering
+                m.update({"cluster_id": f"C{n:03d}", "status": "CLUSTERED",
+                          "estimated_cost_tnd": cost["estimated_cost_tnd"],
+                          "cost_model_version": cost["cost_model_version"]})
 
         clusters.sort(key=lambda c: c["size"], reverse=True)
         return {

@@ -2,8 +2,8 @@
 import pytest
 
 from agent.skills.cost_estimator import PublicWorksCostEstimator
-from agent.skills.darja_proposal_clusterer import (DarjaProposalClustererSkill, classify, detect_language,
-                                                   extract_quantities, normalize)
+from agent.skills.darja_proposal_clusterer import (DarjaProposalClustererSkill, classify, detect_script,
+                                                   extract_quantities, normalize, to_proposal_language)
 
 DARJA = "نحبّو يضوّيو الحومة"
 FRENCH = "Il faut installer des lampadaires dans notre quartier"
@@ -23,11 +23,22 @@ def test_normalize_removes_shadda_and_unifies_letters():
     assert normalize("٢٠ عمود") == "20 عمود"
 
 
-def test_detect_language():
-    assert detect_language(normalize(DARJA)) == "ar"
-    assert detect_language(normalize(FRENCH)) == "fr"
-    assert detect_language(normalize("nheb dhaw fil 7ouma barcha")) == "ar-latn"
-    assert detect_language(normalize("")) == "unknown"
+def test_detect_script():
+    assert detect_script(normalize(DARJA)) == "ar"
+    assert detect_script(normalize(FRENCH)) == "fr"
+    assert detect_script(normalize("nheb dhaw fil 7ouma barcha")) == "ar-latn"
+    assert detect_script(normalize("")) == "unknown"
+
+
+@pytest.mark.parametrize("text,expected", [
+    (DARJA, "DARJA"),
+    ("nheb dhaw fil 7ouma barcha", "DARJA"),          # Arabizi is Darja too
+    (FRENCH, "FRENCH"),
+    ("الضو مطفي fil quartier mta3na depuis 3 mois", "MIXED"),
+])
+def test_language_uses_person_a_values(text, expected):
+    norm = normalize(text)
+    assert to_proposal_language(norm, detect_script(norm)) == expected
 
 
 # ---------------------------------------------------------------- categories
@@ -91,6 +102,37 @@ def test_cluster_uses_max_quantity_not_sum(skill):
     assert cost["quantity"] == 30
 
 
+@pytest.mark.parametrize("text,category", [
+    (DARJA, "LIGHTING"),
+    ("Il y a des nids de poule partout sur la chaussée", "ROADS"),
+    ("fuite d'eau devant la maison", "WATER_SANITATION"),
+    ("lazem jnina lel sghar", "GREEN_SPACES"),
+    ("المدرسة تحب ترميم", "PUBLIC_BUILDINGS"),
+    ("الزبلة مكدسة قدام الديار", "OTHER"),            # no waste category in Person A's model yet
+])
+def test_category_uses_person_a_values(skill, text, category):
+    assert skill.parse_one(text)["category"] == category
+
+
+def test_cluster_has_proposalcluster_fields(skill):
+    data = [{"proposal_id": "p1", "text": DARJA, "municipality": "Sbeitla"},
+            {"proposal_id": "p2", "text": FRENCH, "municipality": "Sbeitla"}]
+    cluster = skill.execute(data, governorate="Kasserine")["clusters"][0]
+    assert cluster["canonical_title"] == "Street lighting - Sbeitla"
+    assert cluster["review_status"] == "PENDING_REVIEW"
+    assert cluster["model_version"] == "darja-lexicon-v1"
+    assert 0 <= float(cluster["similarity_score"]) <= 1 and len(cluster["similarity_score"].split(".")[1]) == 4
+    assert cluster["languages"] == ["DARJA", "FRENCH"]
+
+
+def test_proposals_get_the_fields_to_update(skill):
+    data = [{"proposal_id": "p1", "text": "Il faut 30 lampadaires", "municipality": "Sbeitla"}]
+    p = skill.execute(data, governorate="Kasserine")["proposals"][0]
+    assert p["status"] == "CLUSTERED" and p["cluster_id"] == "C001"
+    assert p["estimated_cost_tnd"] == "49500.000"      # 30 x 1500 x 1.10, string for a DecimalField
+    assert p["cost_model_version"] == "illustrative_v1"
+
+
 # ---------------------------------------------------------------- cost estimator
 def test_cost_with_stated_quantity_is_high_confidence():
     out = PublicWorksCostEstimator().execute("LIGHTING", 30, "Sousse")
@@ -110,3 +152,9 @@ def test_cost_unknown_category_is_low_confidence():
     out = PublicWorksCostEstimator().execute("OTHER")
     assert out["confidence"] == "LOW"
     assert out["low_tnd"] < out["estimate_tnd"] < out["high_tnd"]
+
+
+def test_cost_accepts_person_a_categories_and_accents():
+    out = PublicWorksCostEstimator().execute("ROADS", 100, "Béja")   # accent must not break the surcharge
+    assert out["topic"] == "ROAD"
+    assert out["estimated_cost_tnd"] == "13200.000"                # 100 m x 120 x 1.10
