@@ -1,0 +1,20 @@
+# Foundry configuration for the Baladiya-Trust blockchain layer (Person C).
+# forge build  -> compiles contracts/*.sol into contracts/out/
+# forge test   -> runs the Solidity tests in contracts/test/
+# Same compiler + optimizer as the Django/py-solc-x side (Web3.py integration, later phases),
+# so the bytecode deployed from Python (Web3.py, later phases) and from Foundry is identical.
+[profile.default]
+src = "contracts/src"
+test = "contracts/test"
+script = "contracts/script"
+out = "contracts/out"
+cache_path = "contracts/cache"
+libs = ["contracts/lib"]
+solc_version = "0.8.24"
+optimizer = true
+optimizer_runs = 200
+evm_version = "cancun"
+remappings = ["forge-std/=contracts/lib/forge-std/src/"]
+
+[fmt]
+line_length = 120
