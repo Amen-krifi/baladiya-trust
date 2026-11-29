@@ -14,7 +14,11 @@ solc_version = "0.8.24"
 optimizer = true
 optimizer_runs = 200
 evm_version = "cancun"
-remappings = ["forge-std/=contracts/lib/forge-std/src/"]
+fs_permissions = [{ access = "read-write", path = "./contracts/deployments" }]
+remappings = [
+    "forge-std/=contracts/lib/forge-std/src/",
+    "@openzeppelin/contracts/=contracts/lib/openzeppelin-contracts/contracts/",
+]
 
 [fmt]
 line_length = 120
