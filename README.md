@@ -30,7 +30,7 @@ python manage.py makemigrations --check --dry-run
 pytest
 ```
 
-### Docker Compose (PostgreSQL + Redis + Backend)
+### Docker Compose (PostgreSQL + Redis + Backend + Anvil + n8n)
 
 ```powershell
 Copy-Item .env.example .env
@@ -38,6 +38,8 @@ docker compose up --build -d
 docker compose ps
 docker compose logs -f backend
 ```
+
+*(Note: PostgreSQL service is named `db` to match the DS2 starter template; use `docker compose exec db psql -U baladiya_user -d baladiya_trust` to inspect PostgreSQL.)*
 
 Health & readiness endpoints:
 - `GET /api/health/` — liveness check

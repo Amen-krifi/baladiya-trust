@@ -6,7 +6,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 import pytest
 
-from apps.accounts.models import UserRole
+from apps.accounts.models import StakeholderUser, UserRole
 from config.logging_filters import RedactingFilter
 
 
@@ -14,6 +14,9 @@ def test_custom_user_model_configured():
     assert settings.AUTH_USER_MODEL == "accounts.User"
     user_model = get_user_model()
     assert user_model._meta.db_table == "accounts_user"
+    assert StakeholderUser is user_model
+    for field_name in ("role", "municipality", "governorate", "wallet_address", "preferred_dialect"):
+        assert user_model._meta.get_field(field_name) is not None
 
 
 def test_official_role_enum_values_preserved():
