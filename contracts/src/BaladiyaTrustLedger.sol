@@ -22,6 +22,8 @@ contract BaladiyaTrustLedger is AccessControl, Pausable {
     bytes32 public constant SETTLEMENT_AGENT_ROLE = keccak256("SETTLEMENT_AGENT_ROLE");
     /// @notice Residency authority: issues and revokes soulbound residency credentials.
     bytes32 public constant CREDENTIAL_ISSUER_ROLE = keccak256("CREDENTIAL_ISSUER_ROLE");
+    /// @notice Backend relayer that records citizens' participation (citizens have no wallets).
+    bytes32 public constant PARTICIPATION_RELAYER_ROLE = keccak256("PARTICIPATION_RELAYER_ROLE");
 
     // ------------------------------------------------------------------ data model
     struct FundingRound {
@@ -80,15 +82,30 @@ contract BaladiyaTrustLedger is AccessControl, Pausable {
     mapping(bytes32 => bytes32) public trancheOfCommitment;
     uint256 public releasedTrancheCount;
 
-    // ------------------------------------------------------------------ credentials (reworked in Phase 3)
-    struct Credential {
-        bool active;
-        uint256 issuedAt;
-        bytes32 municipalityHash;
+    // ------------------------------------------------------------------ soulbound residency credentials
+    /// @dev Mirrors Person A's governance.CredentialStatus (ACTIVE / EXPIRED / REVOKED); None = never issued.
+    enum CredentialStatus {
+        None,
+        Active,
+        Expired,
+        Revoked
     }
 
-    mapping(bytes32 => Credential) public credentials;
-    mapping(bytes32 => bool) public nullifierUsed;
+    /// @notice A credential is identified ONLY by its commitment C = H(voterSecret, municipalityId, salt), computed
+    ///         off-chain. The chain never learns who the holder is. Residency itself is verified off-chain by the
+    ///         issuer (municipal registry); the credential is the issuer's signed-on-chain attestation of that check.
+    struct Credential {
+        bytes32 municipalityId;
+        uint64 issuedAt;
+        uint64 expiresAt;
+        bool revoked;
+    }
+
+    mapping(bytes32 => Credential) private _credentials;
+    /// @notice roundId -> nullifier -> used. A nullifier can be used once per round.
+    mapping(bytes32 => mapping(bytes32 => bool)) public nullifierUsed;
+    /// @notice roundId -> number of recorded participations.
+    mapping(bytes32 => uint256) public participationCount;
 
     // ------------------------------------------------------------------ events
     event FundingRoundCreated(
@@ -116,9 +133,9 @@ contract BaladiyaTrustLedger is AccessControl, Pausable {
         bytes32 settlementCommitment,
         address releasedBy
     );
-    event CredentialIssued(bytes32 indexed commitment, bytes32 municipalityHash, uint256 timestamp);
-    event CredentialRevoked(bytes32 indexed commitment, uint256 timestamp);
-    event VoteNullified(bytes32 indexed nullifier, bytes32 indexed projectId, uint256 timestamp);
+    event CredentialIssued(bytes32 indexed commitment, bytes32 indexed municipalityId, uint64 expiresAt);
+    event CredentialRevoked(bytes32 indexed commitment, bytes32 indexed municipalityId);
+    event ParticipationRecorded(bytes32 indexed roundId, bytes32 indexed nullifier, bytes32 indexed proposalId);
 
     // ------------------------------------------------------------------ errors (cheaper and more precise than strings)
     error ZeroId();
@@ -139,9 +156,12 @@ contract BaladiyaTrustLedger is AccessControl, Pausable {
     error ApprovedAmountTooHigh(bytes32 trancheId, uint256 approvedAmount, uint256 plannedAmount);
     error SettlementAlreadyUsed(bytes32 settlementId);
     error CommitmentAlreadyUsed(bytes32 commitment);
-    error CredentialAlreadyUsed(bytes32 commitment);
-    error CredentialNotActive(bytes32 commitment);
-    error NullifierAlreadyUsed(bytes32 nullifier);
+    error CredentialAlreadyIssued(bytes32 commitment);
+    error InvalidExpiry(uint64 expiresAt);
+    error CredentialNotValid(bytes32 commitment, CredentialStatus status);
+    error WrongMunicipality(bytes32 commitment, bytes32 expected, bytes32 actual);
+    error RoundNotOpen(bytes32 roundId, uint64 startsAt, uint64 endsAt, uint256 nowTs);
+    error NullifierAlreadyUsed(bytes32 roundId, bytes32 nullifier);
     error SoulboundNonTransferable();
 
     /// @param admin    receives DEFAULT_ADMIN_ROLE (grants/revokes roles, can pause). Use a multisig in production.
@@ -340,22 +360,36 @@ contract BaladiyaTrustLedger is AccessControl, Pausable {
     }
 
     // ------------------------------------------------------------------ soulbound residency credentials
-    // (Phase 3 adds expiry, municipality binding checks and round-specific nullifiers)
-    function issueCredential(bytes32 commitment, bytes32 municipalityHash)
+    // Time checks use block.timestamp. Validators can shift it by a few seconds at most; expiry dates and voting
+    // windows are measured in days, so this drift cannot change an outcome in practice (accepted, documented risk).
+    /// @notice Issue a non-transferable residency credential after the issuer verified residency OFF-chain.
+    /// @param commitment     H(voterSecret, municipalityId, salt), computed off-chain (no personal data on-chain)
+    /// @param municipalityId Django Municipality UUID as bytes32
+    /// @param expiresAt      unix time after which the credential is no longer valid (e.g. end of fiscal year)
+    /// @dev A commitment can never be re-issued, even after revocation or expiry: renewal = new commitment.
+    function issueCredential(bytes32 commitment, bytes32 municipalityId, uint64 expiresAt)
         external
         onlyRole(CREDENTIAL_ISSUER_ROLE)
         whenNotPaused
     {
-        if (commitment == bytes32(0)) revert ZeroId();
-        if (credentials[commitment].issuedAt != 0) revert CredentialAlreadyUsed(commitment);
-        credentials[commitment] = Credential(true, block.timestamp, municipalityHash);
-        emit CredentialIssued(commitment, municipalityHash, block.timestamp);
+        if (commitment == bytes32(0) || municipalityId == bytes32(0)) revert ZeroId();
+        if (_credentials[commitment].issuedAt != 0) revert CredentialAlreadyIssued(commitment);
+        // forge-lint: disable-next-line(block-timestamp)
+        if (expiresAt <= block.timestamp) revert InvalidExpiry(expiresAt);
+
+        // forge-lint: disable-next-line(unsafe-typecast)
+        _credentials[commitment] = Credential(municipalityId, uint64(block.timestamp), expiresAt, false);
+        emit CredentialIssued(commitment, municipalityId, expiresAt);
     }
 
+    /// @notice Revoke a credential (resident moved, fraud detected...). Revocation is permanent.
     function revokeCredential(bytes32 commitment) external onlyRole(CREDENTIAL_ISSUER_ROLE) {
-        if (!credentials[commitment].active) revert CredentialNotActive(commitment);
-        credentials[commitment].active = false;
-        emit CredentialRevoked(commitment, block.timestamp);
+        CredentialStatus status = credentialStatus(commitment);
+        if (status != CredentialStatus.Active && status != CredentialStatus.Expired) {
+            revert CredentialNotValid(commitment, status);
+        }
+        _credentials[commitment].revoked = true;
+        emit CredentialRevoked(commitment, _credentials[commitment].municipalityId);
     }
 
     /// @notice Soulbound: there is deliberately no way to move a credential to another holder.
@@ -363,15 +397,56 @@ contract BaladiyaTrustLedger is AccessControl, Pausable {
         revert SoulboundNonTransferable();
     }
 
-    function recordVote(bytes32 commitment, bytes32 nullifier, bytes32 projectId)
+    function credentialStatus(bytes32 commitment) public view returns (CredentialStatus) {
+        Credential storage c = _credentials[commitment];
+        if (c.issuedAt == 0) return CredentialStatus.None;
+        if (c.revoked) return CredentialStatus.Revoked;
+        // forge-lint: disable-next-line(block-timestamp)
+        if (block.timestamp >= c.expiresAt) return CredentialStatus.Expired;
+        return CredentialStatus.Active;
+    }
+
+    function getCredential(bytes32 commitment) external view returns (Credential memory) {
+        return _credentials[commitment];
+    }
+
+    /// @notice Verification interface for the backend / ZKSoulboundResidencyVoterSkill:
+    ///         is this credential currently valid for this municipality?
+    function isCredentialValid(bytes32 commitment, bytes32 municipalityId) public view returns (bool) {
+        return credentialStatus(commitment) == CredentialStatus.Active
+            && _credentials[commitment].municipalityId == municipalityId;
+    }
+
+    // ------------------------------------------------------------------ round-specific participation (anti double-vote)
+    /// @notice Record that an eligible resident supported a proposal in a funding round.
+    /// @param nullifier H("baladiya.vote.v1", voterSecret, roundId, proposalId), computed off-chain. It is unique per
+    ///        (voter, round, proposal), reveals nothing about the voter, and differs across rounds, so nullifiers of
+    ///        different rounds cannot be linked to each other.
+    /// @dev   The contract cannot check how the nullifier was derived (that would require a ZK proof); it enforces
+    ///        credential validity, municipality, round window and one-time use. See contracts/README.md (Privacy).
+    function recordParticipation(bytes32 roundId, bytes32 credentialCommitment, bytes32 nullifier, bytes32 proposalId)
         external
-        onlyRole(SETTLEMENT_AGENT_ROLE)
+        onlyRole(PARTICIPATION_RELAYER_ROLE)
         whenNotPaused
     {
-        if (!credentials[commitment].active) revert CredentialNotActive(commitment);
-        if (nullifierUsed[nullifier]) revert NullifierAlreadyUsed(nullifier);
-        nullifierUsed[nullifier] = true;
-        emit VoteNullified(nullifier, projectId, block.timestamp);
+        if (nullifier == bytes32(0) || proposalId == bytes32(0)) revert ZeroId();
+        FundingRound storage r = _existingRound(roundId);
+        if (r.closed) revert RoundClosed(roundId);
+        // forge-lint: disable-next-line(block-timestamp)
+        if (block.timestamp < r.startsAt || block.timestamp >= r.endsAt) {
+            revert RoundNotOpen(roundId, r.startsAt, r.endsAt, block.timestamp);
+        }
+        CredentialStatus status = credentialStatus(credentialCommitment);
+        if (status != CredentialStatus.Active) revert CredentialNotValid(credentialCommitment, status);
+        bytes32 credentialMunicipality = _credentials[credentialCommitment].municipalityId;
+        if (credentialMunicipality != r.municipalityId) {
+            revert WrongMunicipality(credentialCommitment, r.municipalityId, credentialMunicipality);
+        }
+        if (nullifierUsed[roundId][nullifier]) revert NullifierAlreadyUsed(roundId, nullifier);
+
+        nullifierUsed[roundId][nullifier] = true;
+        participationCount[roundId] += 1;
+        emit ParticipationRecorded(roundId, nullifier, proposalId);
     }
 
     // ------------------------------------------------------------------ internal helpers

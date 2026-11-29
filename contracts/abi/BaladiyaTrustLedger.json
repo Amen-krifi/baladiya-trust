@@ -43,6 +43,19 @@
   },
   {
     "type": "function",
+    "name": "PARTICIPATION_RELAYER_ROLE",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "SETTLEMENT_AGENT_ROLE",
     "inputs": [],
     "outputs": [
@@ -133,29 +146,60 @@
   },
   {
     "type": "function",
-    "name": "credentials",
+    "name": "credentialStatus",
     "inputs": [
       {
-        "name": "",
+        "name": "commitment",
         "type": "bytes32",
         "internalType": "bytes32"
       }
     ],
     "outputs": [
       {
-        "name": "active",
-        "type": "bool",
-        "internalType": "bool"
-      },
+        "name": "",
+        "type": "uint8",
+        "internalType": "enum BaladiyaTrustLedger.CredentialStatus"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getCredential",
+    "inputs": [
       {
-        "name": "issuedAt",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "municipalityHash",
+        "name": "commitment",
         "type": "bytes32",
         "internalType": "bytes32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct BaladiyaTrustLedger.Credential",
+        "components": [
+          {
+            "name": "municipalityId",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "issuedAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "expiresAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "revoked",
+            "type": "bool",
+            "internalType": "bool"
+          }
+        ]
       }
     ],
     "stateMutability": "view"
@@ -479,6 +523,30 @@
   },
   {
     "type": "function",
+    "name": "isCredentialValid",
+    "inputs": [
+      {
+        "name": "commitment",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "municipalityId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "issueCredential",
     "inputs": [
       {
@@ -487,9 +555,14 @@
         "internalType": "bytes32"
       },
       {
-        "name": "municipalityHash",
+        "name": "municipalityId",
         "type": "bytes32",
         "internalType": "bytes32"
+      },
+      {
+        "name": "expiresAt",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
     "outputs": [],
@@ -503,6 +576,11 @@
         "name": "",
         "type": "bytes32",
         "internalType": "bytes32"
+      },
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
       }
     ],
     "outputs": [
@@ -510,6 +588,25 @@
         "name": "",
         "type": "bool",
         "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "participationCount",
+    "inputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "stateMutability": "view"
@@ -536,10 +633,15 @@
   },
   {
     "type": "function",
-    "name": "recordVote",
+    "name": "recordParticipation",
     "inputs": [
       {
-        "name": "commitment",
+        "name": "roundId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "credentialCommitment",
         "type": "bytes32",
         "internalType": "bytes32"
       },
@@ -549,7 +651,7 @@
         "internalType": "bytes32"
       },
       {
-        "name": "projectId",
+        "name": "proposalId",
         "type": "bytes32",
         "internalType": "bytes32"
       }
@@ -848,16 +950,16 @@
         "internalType": "bytes32"
       },
       {
-        "name": "municipalityHash",
+        "name": "municipalityId",
         "type": "bytes32",
-        "indexed": false,
+        "indexed": true,
         "internalType": "bytes32"
       },
       {
-        "name": "timestamp",
-        "type": "uint256",
+        "name": "expiresAt",
+        "type": "uint64",
         "indexed": false,
-        "internalType": "uint256"
+        "internalType": "uint64"
       }
     ],
     "anonymous": false
@@ -873,10 +975,10 @@
         "internalType": "bytes32"
       },
       {
-        "name": "timestamp",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
+        "name": "municipalityId",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
       }
     ],
     "anonymous": false
@@ -933,6 +1035,31 @@
         "type": "uint64",
         "indexed": false,
         "internalType": "uint64"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "ParticipationRecorded",
+    "inputs": [
+      {
+        "name": "roundId",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "nullifier",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "proposalId",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
       }
     ],
     "anonymous": false
@@ -1206,31 +1333,6 @@
     "anonymous": false
   },
   {
-    "type": "event",
-    "name": "VoteNullified",
-    "inputs": [
-      {
-        "name": "nullifier",
-        "type": "bytes32",
-        "indexed": true,
-        "internalType": "bytes32"
-      },
-      {
-        "name": "projectId",
-        "type": "bytes32",
-        "indexed": true,
-        "internalType": "bytes32"
-      },
-      {
-        "name": "timestamp",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      }
-    ],
-    "anonymous": false
-  },
-  {
     "type": "error",
     "name": "AccessControlBadConfirmation",
     "inputs": []
@@ -1327,7 +1429,7 @@
   },
   {
     "type": "error",
-    "name": "CredentialAlreadyUsed",
+    "name": "CredentialAlreadyIssued",
     "inputs": [
       {
         "name": "commitment",
@@ -1338,12 +1440,17 @@
   },
   {
     "type": "error",
-    "name": "CredentialNotActive",
+    "name": "CredentialNotValid",
     "inputs": [
       {
         "name": "commitment",
         "type": "bytes32",
         "internalType": "bytes32"
+      },
+      {
+        "name": "status",
+        "type": "uint8",
+        "internalType": "enum BaladiyaTrustLedger.CredentialStatus"
       }
     ]
   },
@@ -1356,6 +1463,17 @@
     "type": "error",
     "name": "ExpectedPause",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "InvalidExpiry",
+    "inputs": [
+      {
+        "name": "expiresAt",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ]
   },
   {
     "type": "error",
@@ -1419,6 +1537,11 @@
     "type": "error",
     "name": "NullifierAlreadyUsed",
     "inputs": [
+      {
+        "name": "roundId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
       {
         "name": "nullifier",
         "type": "bytes32",
@@ -1499,6 +1622,32 @@
   },
   {
     "type": "error",
+    "name": "RoundNotOpen",
+    "inputs": [
+      {
+        "name": "roundId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "startsAt",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "endsAt",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "nowTs",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "SettlementAlreadyUsed",
     "inputs": [
       {
@@ -1530,6 +1679,27 @@
     "inputs": [
       {
         "name": "trancheId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "WrongMunicipality",
+    "inputs": [
+      {
+        "name": "commitment",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "expected",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "actual",
         "type": "bytes32",
         "internalType": "bytes32"
       }

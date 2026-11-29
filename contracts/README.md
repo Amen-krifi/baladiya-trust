@@ -9,7 +9,8 @@ service and the integration with Person A's `integrations.SettlementRecord` / `O
 | Path | Content |
 |---|---|
 | `src/BaladiyaTrustLedger.sol` | The ledger contract |
-| `test/BaladiyaTrustLedger.t.sol` | Foundry tests (Solidity), incl. fuzz tests |
+| `test/BaladiyaTrustLedger.t.sol` | Tests: roles, rounds, projects, tranches, release (incl. fuzz tests) |
+| `test/ResidencyCredentials.t.sol` | Tests: credentials, expiry, revocation, municipality binding, nullifiers |
 | `script/Deploy.s.sol` | Deployment script (roles from environment variables) |
 | `abi/BaladiyaTrustLedger.json` | Contract ABI for Web3.py / the backend (`forge inspect BaladiyaTrustLedger abi --json`) |
 | `deployments/31337.json` | Address and roles of the local Anvil deployment (chain id 31337) |
@@ -37,17 +38,63 @@ Tranche: Registered -> Approved (treasury, amount <= planned) -> Released (settl
 | `TREASURY_ROLE` | Municipal treasury | create/close rounds, register projects & tranches, approve tranches, change project status |
 | `SETTLEMENT_AGENT_ROLE` | Backend `AGENT_SERVICE` key | release an **already approved** tranche, once |
 | `CREDENTIAL_ISSUER_ROLE` | Residency authority | issue/revoke soulbound credentials |
+| `PARTICIPATION_RELAYER_ROLE` | Backend key (citizens have no wallets) | record a participation with a valid credential and an unused nullifier |
 
 **Separation of duties:** the treasury approves but cannot release; the agent releases but cannot approve,
 create budgets or change amounts. The AI agent therefore can never pay itself or authorize a payment.
+The relayer can record participation but cannot issue credentials, so it cannot create voters.
+
+## Residency credentials and anti double-voting (Phase 3)
+
+The process separates five things:
+
+| Step | Where | What proves it |
+|---|---|---|
+| Authentication (who is logged in) | Django (Person A) | JWT login |
+| Residency verification | Off-chain, by the issuer (municipal registry) | documents checked by a human; only their hash is kept in Django |
+| Municipality eligibility | On-chain | `issueCredential(commitment, municipalityId, expiresAt)` by `CREDENTIAL_ISSUER_ROLE` |
+| Voting eligibility in a round | On-chain | `recordParticipation` checks: credential **Active** (issued, not revoked, not expired), same municipality as the round, round open |
+| No duplicate participation | On-chain | round-specific nullifier can be used once: `nullifierUsed[roundId][nullifier]` |
+
+A user account alone never proves residency, and a soulbound (non-transferable) credential does not prove residency
+either: it only proves that an **authorized issuer** checked residency and attested it. Non-transferability prevents
+selling or lending that attestation.
+
+**Off-chain derivations** (computed by the backend / `ZKSoulboundResidencyVoterSkill`; the contract treats them as opaque `bytes32`):
+
+```
+voterSecret = HMAC-SHA256(server pepper, user UUID)                       # never stored, never on-chain
+commitment  = keccak256(abi.encode("baladiya.credential.v1", voterSecret, municipalityId, salt))
+nullifier   = keccak256(abi.encode("baladiya.vote.v1",       voterSecret, roundId, proposalId))
+```
+
+Credential status mirrors Person A's `governance.CredentialStatus`: `Active`, `Expired`, `Revoked` (`None` = never issued).
+Renewal means issuing a **new** commitment. A commitment can never be re-issued after revocation or expiry.
+
+**Privacy guarantees and limits (stated honestly):**
+
+* On-chain there is no name, ID number, address or document, only commitments, nullifiers and IDs.
+* Nullifiers include the round ID, so nullifiers from different rounds cannot be linked to each other.
+* **Limit:** `recordParticipation` receives the credential commitment so the contract can check validity. That
+  commitment is a pseudonym, so the participations of one credential are linkable to each other (not to a person).
+  Mitigation: credentials expire (e.g. yearly) and are re-issued with a fresh commitment. Removing this link
+  completely requires a zero-knowledge membership proof (e.g. Semaphore-style Circom circuit): optional Phase 7.
+* **This is not a zero-knowledge proof.** Hashes and commitments hide data; they do not prove statements
+  about hidden data. The contract cannot check that a nullifier was derived correctly; it trusts the
+  relayer for that, and only enforces validity, municipality, window and one-time use.
 
 ## Security properties (enforced and tested)
 
 Budget cap per round, allocation cap per project, approved amount <= planned amount, no double release,
 no replay of a settlement id or commitment, suspended projects cannot be paid, closed rounds accept no projects,
+credentials expire and can be revoked permanently, credentials cannot be transferred or re-issued, participation
+requires an active credential of the same municipality inside the round window, a nullifier is used once per round,
 emergency pause, custom errors with the offending values. No external calls and no ETH/token custody, so there is
 no reentrancy surface. Only public IDs, amounts and commitments go on-chain: never names, emails, addresses,
 identity documents or GPS coordinates.
+
+**Accepted risk:** time checks use `block.timestamp`, which a block producer can shift by a few seconds. Expiry dates and
+voting windows are measured in days, so this cannot change an outcome in practice.
 
 ## Commands (run from the repository root)
 
@@ -65,7 +112,7 @@ Deploy to the local Anvil (second terminal). Anvil's default accounts are unlock
 ```powershell
 $env:LEDGER_ADMIN    = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"   # Anvil account 0
 $env:LEDGER_TREASURY = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"   # Anvil account 1
-$env:LEDGER_AGENT    = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"   # Anvil account 2
+$env:LEDGER_AGENT    = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"   # Anvil account 2 (also participation relayer)
 forge script contracts/script/Deploy.s.sol --rpc-url http://127.0.0.1:8545 --broadcast --unlocked --sender $env:LEDGER_ADMIN
 ```
 
@@ -76,5 +123,6 @@ Expected: `ONCHAIN EXECUTION COMPLETE & SUCCESSFUL.` and `contracts/deployments/
 * Phase 1 (done): Foundry project, first contract, smoke tests.
 * Phase 2 (done): roles (AccessControl), pause, funding rounds, projects, tranches, single release, 27 tests incl. fuzzing,
   deploy script, ABI export.
-* Next: credential expiry + round-specific nullifiers (Phase 3), remaining security tests (Phase 4), Web3.py service
-  (Phase 5), Django integration with Person A's models (Phase 6).
+* Phase 3 (done): credentials with expiry, permanent revocation and municipality binding; participation relayer
+  role; round-specific nullifiers; 18 more tests (44 total).
+* Next: remaining security tests (Phase 4), Web3.py service (Phase 5), Django integration with Person A's models (Phase 6).

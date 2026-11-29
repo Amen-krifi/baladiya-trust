@@ -411,16 +411,5 @@ contract BaladiyaTrustLedgerTest is Test {
         assertEq(released, approved);
         assertLe(released, allocation);
     }
-
-    // ------------------------------------------------------------------ credentials (kept; reworked in Phase 3)
-    function test_CredentialIsSoulboundAndIssuerOnly() public {
-        vm.expectRevert(_unauthorized(citizen, ledger.CREDENTIAL_ISSUER_ROLE()));
-        vm.prank(citizen);
-        ledger.issueCredential(keccak256("cred"), MUNI);
-
-        vm.prank(treasury);
-        ledger.issueCredential(keccak256("cred"), MUNI);
-        vm.expectRevert(BaladiyaTrustLedger.SoulboundNonTransferable.selector);
-        ledger.transferCredential(keccak256("cred"), citizen);
-    }
+    // Credential and participation tests live in ResidencyCredentials.t.sol (Phase 3).
 }

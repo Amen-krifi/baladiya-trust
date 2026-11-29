@@ -4,12 +4,13 @@ pragma solidity 0.8.24;
 import {Script, console} from "forge-std/Script.sol";
 import {BaladiyaTrustLedger} from "../src/BaladiyaTrustLedger.sol";
 
-/// @notice Deploys BaladiyaTrustLedger and assigns the three operational roles.
+/// @notice Deploys BaladiyaTrustLedger and assigns its operational roles.
 /// Role addresses come from environment variables (never hardcoded):
 ///   LEDGER_ADMIN     DEFAULT_ADMIN_ROLE (role management, emergency pause)
 ///   LEDGER_TREASURY  TREASURY_ROLE + CREDENTIAL_ISSUER_ROLE
 ///   LEDGER_AGENT     SETTLEMENT_AGENT_ROLE (backend AGENT_SERVICE key)
-/// The deployer must be LEDGER_ADMIN so it can grant the agent role in the same run.
+///   LEDGER_RELAYER   PARTICIPATION_RELAYER_ROLE (optional, defaults to LEDGER_AGENT)
+/// The deployer must be LEDGER_ADMIN so it can grant the agent and relayer roles in the same run.
 /// Writes contracts/deployments/<chainid>.json (address, roles, block) for the Web3.py service.
 ///
 /// Local Anvil (accounts are unlocked, so no private key is needed):
@@ -19,11 +20,13 @@ contract Deploy is Script {
         address admin = vm.envAddress("LEDGER_ADMIN");
         address treasury = vm.envAddress("LEDGER_TREASURY");
         address agent = vm.envAddress("LEDGER_AGENT");
+        address relayer = vm.envOr("LEDGER_RELAYER", agent);
         require(agent != treasury, "Separation of duties: agent and treasury must differ");
 
         vm.startBroadcast(admin);
         ledger = new BaladiyaTrustLedger(admin, treasury);
         ledger.grantRole(ledger.SETTLEMENT_AGENT_ROLE(), agent);
+        ledger.grantRole(ledger.PARTICIPATION_RELAYER_ROLE(), relayer);
         vm.stopBroadcast();
 
         string memory key = "deployment";
@@ -33,6 +36,7 @@ contract Deploy is Script {
         vm.serializeAddress(key, "admin", admin);
         vm.serializeAddress(key, "treasury", treasury);
         vm.serializeAddress(key, "settlementAgent", agent);
+        vm.serializeAddress(key, "participationRelayer", relayer);
         string memory json = vm.serializeAddress(key, "address", address(ledger));
         string memory path = string.concat(vm.projectRoot(), "/contracts/deployments/", vm.toString(block.chainid), ".json");
         vm.writeJson(json, path);
