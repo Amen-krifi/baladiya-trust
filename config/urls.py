@@ -12,6 +12,7 @@ urlpatterns = [
     path("api/health/", liveness_view, name="health-liveness"),
     path("api/ready/", readiness_view, name="health-readiness"),
     path("api/auth/", include("apps.accounts.urls")),
+    path("api/v1/", include("apps.api.urls")),
 ]
 
 if settings.DEBUG:
