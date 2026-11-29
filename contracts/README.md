@@ -11,6 +11,10 @@ service and the integration with Person A's `integrations.SettlementRecord` / `O
 | `src/BaladiyaTrustLedger.sol` | The ledger contract |
 | `test/BaladiyaTrustLedger.t.sol` | Tests: roles, rounds, projects, tranches, release (incl. fuzz tests) |
 | `test/ResidencyCredentials.t.sol` | Tests: credentials, expiry, revocation, municipality binding, nullifiers |
+| `test/SecurityEdgeCases.t.sol` | Tests: input validation, role escalation, pause, privacy of emitted data |
+| `test/LedgerInvariants.t.sol` | Stateful fuzzing: 4 invariants over random legitimate and malicious call sequences |
+| `SECURITY.md` | Security review: methodology, threat model, findings, A.20 checklist |
+| `../.gas-snapshot` | Gas cost of every test (`forge snapshot --check` detects regressions) |
 | `script/Deploy.s.sol` | Deployment script (roles from environment variables) |
 | `abi/BaladiyaTrustLedger.json` | Contract ABI for Web3.py / the backend (`forge inspect BaladiyaTrustLedger abi --json`) |
 | `deployments/31337.json` | Address and roles of the local Anvil deployment (chain id 31337) |
@@ -125,4 +129,6 @@ Expected: `ONCHAIN EXECUTION COMPLETE & SUCCESSFUL.` and `contracts/deployments/
   deploy script, ABI export.
 * Phase 3 (done): credentials with expiry, permanent revocation and municipality binding; participation relayer
   role; round-specific nullifiers; 18 more tests (44 total).
-* Next: remaining security tests (Phase 4), Web3.py service (Phase 5), Django integration with Person A's models (Phase 6).
+* Phase 4 (done): edge-case and invariant tests (54 tests + 4 invariants), 98.7 % line / 97.6 % branch coverage,
+  Slither (0 high/medium), gas snapshot, `SECURITY.md`.
+* Next: Web3.py service (Phase 5), Django integration with Person A's models (Phase 6).

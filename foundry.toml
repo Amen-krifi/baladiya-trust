@@ -20,5 +20,11 @@ remappings = [
     "@openzeppelin/contracts/=contracts/lib/openzeppelin-contracts/contracts/",
 ]
 
+# Stateful fuzzing: 128 random call sequences of 64 calls each (~8k calls per invariant).
+[invariant]
+runs = 128
+depth = 64
+fail_on_revert = false
+
 [fmt]
 line_length = 120
