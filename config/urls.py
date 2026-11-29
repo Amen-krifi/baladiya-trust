@@ -3,7 +3,7 @@
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
-from django.urls import path
+from django.urls import include, path
 
 from config.health import liveness_view, readiness_view
 
@@ -11,6 +11,7 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/health/", liveness_view, name="health-liveness"),
     path("api/ready/", readiness_view, name="health-readiness"),
+    path("api/auth/", include("apps.accounts.urls")),
 ]
 
 if settings.DEBUG:
