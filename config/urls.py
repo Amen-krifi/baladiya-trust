@@ -1,0 +1,17 @@
+"""Root URL routing for Baladiya-Trust backend."""
+
+from django.conf import settings
+from django.conf.urls.static import static
+from django.contrib import admin
+from django.urls import path
+
+from config.health import liveness_view, readiness_view
+
+urlpatterns = [
+    path("admin/", admin.site.urls),
+    path("api/health/", liveness_view, name="health-liveness"),
+    path("api/ready/", readiness_view, name="health-readiness"),
+]
+
+if settings.DEBUG:
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
