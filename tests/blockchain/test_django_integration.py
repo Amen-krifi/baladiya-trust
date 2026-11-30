@@ -46,8 +46,12 @@ from blockchain.ids import to_hex32, uuid_to_bytes32
 pytestmark = pytest.mark.django_db
 
 
+TEST_PEPPER = "test-only-voter-pepper-not-a-real-secret"
+
+
 @pytest.fixture(autouse=True)
-def _inject_ledger(ledger):
+def _inject_ledger(ledger, monkeypatch):
+    monkeypatch.setenv("BALADIYA_VOTER_PEPPER", TEST_PEPPER)  # same variable as Person B's skill
     services.set_ledger(ledger)
     yield
     services.set_ledger(None)
@@ -71,7 +75,7 @@ def world():
         "citizen": _user("citizen_tunis", UserRole.COOP_MEMBER, muni),
         "contractor": _user("contractor_tunis", UserRole.COOP_MEMBER, muni, is_contractor=True),
     }
-    envelope = BudgetEnvelope.objects.create(municipality=muni, fiscal_year=2026, total_amount_tnd=Decimal("500000.000"),
+    w["envelope"] = envelope = BudgetEnvelope.objects.create(municipality=muni, fiscal_year=2026, total_amount_tnd=Decimal("500000.000"),
                                              allocated_amount_tnd=Decimal("100000.000"))
     w["round"] = FundingRound.objects.create(
         municipality=muni, budget_envelope=envelope, title="QF 2026 Tunis", matching_pool_tnd=Decimal("10000.000"),
@@ -125,7 +129,11 @@ def test_end_to_end_settlement_updates_person_a_models(world, ledger):
     assert world["tranche"].payment_status == TranchePaymentStatus.SETTLED
     assert world["tranche"].settled_amount_tnd == Decimal("10000.000")
     assert ledger.get_project(world["project"].id)["status"] == "ACTIVE"
-    assert {"CHAIN_ROUND_ANCHORED", "CHAIN_PROJECT_ANCHORED", "CHAIN_TRANCHE_ANCHORED", "CHAIN_TRANCHE_APPROVED",
+    # Person A's record_verified_chain_receipt booked the disbursement on the budget envelope.
+    world["envelope"].refresh_from_db()
+    assert world["envelope"].disbursed_amount_tnd == Decimal("10000.000")
+    assert {"SETTLEMENT_REQUESTED", "SETTLEMENT_EVIDENCE_COMMITTED", "CHAIN_ROUND_ANCHORED", "CHAIN_PROJECT_ANCHORED",
+            "CHAIN_TRANCHE_ANCHORED", "CHAIN_TRANCHE_APPROVED", "RECEIPT_CONFIRMED",
             "CHAIN_SETTLEMENT_CONFIRMED"} <= set(_actions())
     report = services.verify_settlement_record(settlement)
     assert report["consistent"] and report["commitment_matches_evidence"] and report["transaction"] == "CONFIRMED"
@@ -138,6 +146,31 @@ def test_executing_twice_never_pays_twice(world, ledger):
     services.execute_settlement(settlement)
     assert OnChainReceipt.objects.filter(settlement=settlement).count() == 1
     assert len(ledger.get_project_settlement_history(world["project"].id)) == 1
+    world["envelope"].refresh_from_db()
+    assert world["envelope"].disbursed_amount_tnd == Decimal("10000.000")  # booked once, not twice
+
+
+def test_paid_on_chain_but_not_bookable_stays_recoverable(world, ledger):
+    """The envelope's allocation is too small, so Person A's service refuses to book the payment.
+    The transaction hash must be kept (PENDING), the inconsistency alerted, and reconcile must book it later."""
+    world["envelope"].allocated_amount_tnd = Decimal("5000.000")  # < 10,000 tranche
+    world["envelope"].save()
+    settlement = services.execute_settlement(services.create_settlement_request(world["tranche"], world["approval"]))
+    receipt = OnChainReceipt.objects.get(settlement=settlement)
+    assert receipt.confirmation_status == ChainConfirmationStatus.PENDING and receipt.transaction_hash.startswith("0x")
+    assert settlement.status == SettlementStatus.SETTLEMENT_PENDING
+    assert AuditEvent.objects.filter(action="CHAIN_INCONSISTENCY", target_id=str(settlement.id)).exists()
+
+    world["envelope"].allocated_amount_tnd = Decimal("100000.000")  # an administrator fixes the allocation
+    world["envelope"].save()
+    services.reconcile_all()
+    settlement.refresh_from_db()
+    receipt.refresh_from_db()
+    world["envelope"].refresh_from_db()
+    assert settlement.status == SettlementStatus.SETTLEMENT_CONFIRMED
+    assert receipt.confirmation_status == ChainConfirmationStatus.CONFIRMED
+    assert world["envelope"].disbursed_amount_tnd == Decimal("10000.000")
+    assert len(ledger.get_project_settlement_history(world["project"].id)) == 1  # paid once on-chain
 
 
 @pytest.mark.parametrize("approver_key", ["agent", "citizen"])
@@ -314,3 +347,35 @@ def test_settlement_history_joins_backend_records(world):
     assert len(history) == 1
     assert history[0]["settlement_id"] == str(settlement.id)
     assert history[0]["settlement_status"] == SettlementStatus.SETTLEMENT_CONFIRMED
+
+
+# ====================================================================== shared pepper with Person B
+def test_nullifier_uses_the_pepper_shared_with_person_b(world):
+    """Person B's ZKSoulboundResidencyVoterSkill derives the nullifier from BALADIYA_VOTER_PEPPER with the same
+    formula; the backend must store and anchor exactly that value."""
+    from blockchain.commitments import participation_nullifier, voter_secret
+
+    cred = services.issue_residency_credential(world["citizen"], world["muni"], world["admin"], "ref")
+    contribution = services.record_contribution_participation(_contribution(world, cred))
+    expected = to_hex32(participation_nullifier(voter_secret(TEST_PEPPER, world["citizen"].id),
+                                                world["round"].id, world["proposal"].id))
+    assert contribution.nullifier_hash == expected
+
+
+def test_missing_pepper_is_refused_outside_debug(settings, monkeypatch):
+    from django.core.exceptions import ImproperlyConfigured
+
+    monkeypatch.delenv("BALADIYA_VOTER_PEPPER", raising=False)
+    monkeypatch.delenv("LEDGER_COMMITMENT_PEPPER", raising=False)
+    settings.DEBUG = False
+    with pytest.raises(ImproperlyConfigured, match="BALADIYA_VOTER_PEPPER"):
+        services._pepper()
+    monkeypatch.setenv("BALADIYA_VOTER_PEPPER", "replace-with-long-random-secret")  # .env.example placeholder
+    with pytest.raises(ImproperlyConfigured):
+        services._pepper()
+    monkeypatch.setenv("BALADIYA_VOTER_PEPPER", "short")
+    with pytest.raises(ImproperlyConfigured, match="16"):
+        services._pepper()
+    settings.DEBUG = True  # local demo only: derived fallback, no crash
+    monkeypatch.delenv("BALADIYA_VOTER_PEPPER")
+    assert len(services._pepper()) == 32

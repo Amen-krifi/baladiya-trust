@@ -20,6 +20,7 @@ from datetime import timedelta
 
 
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
 from django.utils import timezone
 from eth_abi import encode
@@ -35,8 +36,12 @@ from apps.governance.models import (
     CredentialStatus,
     ResidencyCredentialRef,
 )
+from apps.integrations.contracts import ChainReceiptInput, SettlementRequestInput
 from apps.integrations.models import ChainConfirmationStatus, OnChainReceipt, SettlementRecord, SettlementStatus
+from apps.integrations.services import record_verified_chain_receipt, request_settlement
 from apps.works.models import Inspection, InspectionReviewStatus, Tranche, TrancheApprovalStatus, TranchePaymentStatus
+from rest_framework.exceptions import APIException
+
 from blockchain import (
     ChainUnavailableError,
     ContractRevertError,
@@ -46,6 +51,7 @@ from blockchain import (
     TransactionRevertedError,
     TxResult,
 )
+from blockchain.config import LedgerConfig
 from blockchain.commitments import (
     credential_commitment,
     participation_nullifier,
@@ -85,13 +91,26 @@ def set_ledger(ledger: LedgerService | None) -> None:
     _ledger = ledger
 
 
+PEPPER_ENV_NAMES = ("BALADIYA_VOTER_PEPPER", "LEDGER_COMMITMENT_PEPPER")  # shared with Person B's skill; 2nd = old alias
+
+
 def _pepper() -> bytes:
-    """Server secret for voter secrets and derived salts. Set LEDGER_COMMITMENT_PEPPER in production;
-    otherwise it is derived from SECRET_KEY (rotating SECRET_KEY then changes every commitment)."""
-    value = getattr(settings, "LEDGER_COMMITMENT_PEPPER", None) or os.environ.get("LEDGER_COMMITMENT_PEPPER")
-    if value:
-        return value.encode()
-    return hmac.new(settings.SECRET_KEY.encode(), b"baladiya-ledger-pepper", hashlib.sha256).digest()
+    """Server secret for voter secrets, nullifiers and derived salts.
+
+    MUST be the same value as the one used by Person B's ZKSoulboundResidencyVoterSkill (env BALADIYA_VOTER_PEPPER),
+    otherwise the two compute different nullifiers for the same vote. Outside DEBUG a missing pepper is an error
+    (no silent fallback); in DEBUG only, a value derived from SECRET_KEY is used so local demos still run.
+    """
+    for name in PEPPER_ENV_NAMES:
+        value = getattr(settings, name, None) or os.environ.get(name, "")
+        if value and not value.startswith("replace-with"):
+            if len(value) < 16:
+                raise ImproperlyConfigured(f"{name} must be a long random secret (>= 16 characters)")
+            return value.encode()
+    if settings.DEBUG:
+        logger.warning("BALADIYA_VOTER_PEPPER not set: using a SECRET_KEY-derived pepper (DEBUG only)")
+        return hmac.new(settings.SECRET_KEY.encode(), b"baladiya-ledger-pepper", hashlib.sha256).digest()
+    raise ImproperlyConfigured("Set BALADIYA_VOTER_PEPPER (shared with Person B's ZKSoulboundResidencyVoterSkill)")
 
 
 def _derived_salt(purpose: str, record_id: uuid.UUID) -> bytes:
@@ -172,8 +191,43 @@ def accepted_evidence(tranche: Tranche) -> list[str]:
                 .order_by("captured_at").values_list("evidence_hash", flat=True))
 
 
+def _service_actor():
+    """AGENT_SERVICE account used when the chain service writes through Person A's services.
+
+    Configurable with CHAIN_SERVICE_USERNAME; created on first use with an unusable password (no login)."""
+    from django.contrib.auth import get_user_model
+
+    username = getattr(settings, "CHAIN_SERVICE_USERNAME", None) or os.environ.get("CHAIN_SERVICE_USERNAME", "chain-service")
+    user, created = get_user_model().objects.get_or_create(username=username, defaults={"role": UserRole.AGENT_SERVICE})
+    if created:
+        user.set_unusable_password()
+        user.save(update_fields=["password"])
+    if user.role != UserRole.AGENT_SERVICE:
+        raise IntegrationError(f"Configured chain service account {username!r} is not an AGENT_SERVICE account")
+    return user
+
+
+def _network_defaults() -> dict:
+    """Network fields for a new SettlementRecord, without requiring a live chain connection."""
+    if _ledger is not None and _ledger.conn.chain_id:
+        return {"network": _ledger.conn.config.network_name, "chain_id": _ledger.conn.chain_id,
+                "contract_address": _ledger.contract.address}
+    cfg = LedgerConfig.from_env()
+    return {"network": cfg.network_name, "chain_id": cfg.expected_chain_id, "contract_address": cfg.contract_address or ""}
+
+
+def settlement_salt(idempotency_key: str) -> bytes:
+    """Deterministic, never-stored salt of a settlement commitment: HMAC(pepper, idempotency key)."""
+    return hmac.new(_pepper(), f"settlement:{idempotency_key}".encode(), hashlib.sha256).digest()
+
+
 def create_settlement_request(tranche: Tranche, approval: ApprovalRecord, actor=None) -> SettlementRecord:
-    """Create (or return the existing) SettlementRecord for a human-approved tranche. Nothing is sent yet."""
+    """Create (or return the existing) SettlementRecord for a human-approved tranche. Nothing is sent yet.
+
+    Person C adds the checks that Person A's `request_settlement` does not make (contractor conflict of interest,
+    approved <= planned amount, accepted in-radius evidence), computes the evidence commitment, then lets
+    `request_settlement` create the record (single source of truth for settlement creation).
+    """
     _validate_human_approval(tranche, approval)
     key = f"settle:{tranche.id}:{approval.id}"
     existing = SettlementRecord.objects.filter(idempotency_key=key).first()
@@ -182,39 +236,40 @@ def create_settlement_request(tranche: Tranche, approval: ApprovalRecord, actor=
     evidence = accepted_evidence(tranche)
     if not evidence:
         raise IntegrationError("No accepted, in-radius inspection evidence for this milestone: payment refused")
-    with transaction.atomic():
-        settlement = SettlementRecord.objects.create(
-            municipality=tranche.project.municipality, project=tranche.project, milestone=tranche.milestone,
-            tranche=tranche, approval_record=approval, approved_amount_tnd=tranche.approved_amount_tnd,
-            idempotency_key=key, status=SettlementStatus.SETTLEMENT_PENDING)
-        commitment = settlement_commitment(tranche.id, settlement_id_from_key(key), evidence,
-                                           _derived_salt("settlement", settlement.id))
-        settlement.commitment_hash = to_hex32(commitment)
-        settlement.save(update_fields=["commitment_hash", "updated_at"])
-        tranche.payment_status = TranchePaymentStatus.SETTLEMENT_PENDING
-        tranche.save(update_fields=["payment_status", "updated_at"])
-        _audit("SETTLEMENT_REQUESTED", "SETTLEMENT", settlement.id, settlement.municipality, actor,
-               after={"tranche": str(tranche.id), "approval_record": str(approval.id),
-                      "commitment": settlement.commitment_hash, "evidence_hashes": evidence})
+    commitment = to_hex32(settlement_commitment(tranche.id, settlement_id_from_key(key), evidence, settlement_salt(key)))
+    try:
+        dto = request_settlement(SettlementRequestInput(tranche_id=tranche.id, approval_record_id=approval.id,
+                                                        idempotency_key=key, commitment_hash=commitment,
+                                                        **_network_defaults()), actor or _service_actor())
+    except APIException as exc:
+        raise IntegrationError(f"request_settlement refused: {exc.detail}") from exc
+    settlement = SettlementRecord.objects.get(pk=dto.settlement_id)
+    _audit("SETTLEMENT_EVIDENCE_COMMITTED", "SETTLEMENT", settlement.id, settlement.municipality, actor,
+           after={"tranche": str(tranche.id), "commitment": commitment, "evidence_hashes": evidence})
     return settlement
 
 
-def _store_receipt(settlement: SettlementRecord, tx_hash: str, status: str, result: TxResult | None, ledger) -> None:
+def _record_receipt(settlement: SettlementRecord, status: str, tx_hash: str, result: TxResult | None,
+                    ledger) -> SettlementRecord:
+    """Persist a receipt through Person A's `record_verified_chain_receipt` (receipt + settlement + tranche +
+    budget envelope + audit + real-time event, in one locked transaction)."""
     if result is not None:
         fields = result.to_receipt_fields()
     else:
         fields = {"network": ledger.conn.config.network_name, "chain_id": ledger.conn.chain_id,
-                  "contract_address": ledger.contract.address, "transaction_hash": tx_hash,
-                  "confirmation_status": status}
+                  "contract_address": ledger.contract.address, "transaction_hash": tx_hash}
     fields["confirmation_status"] = status
-    fields["verified_at"] = timezone.now() if status == ChainConfirmationStatus.CONFIRMED else None
-    OnChainReceipt.objects.update_or_create(settlement=settlement, defaults=fields)
+    record_verified_chain_receipt(ChainReceiptInput(settlement_id=settlement.id, **fields), _service_actor())
+    settlement.refresh_from_db()
+    return settlement
 
 
 def _finish(settlement: SettlementRecord, settlement_status: str, payment_status: str | None, action: str,
             reason: str = "", after: dict | None = None) -> SettlementRecord:
+    """Status update for outcomes WITHOUT a transaction (refused in simulation, chain unreachable):
+    there is no receipt to record, so the receipt service does not apply."""
     settlement.status = settlement_status
-    settlement.save(update_fields=["status", "contract_address", "chain_id", "network", "updated_at"])
+    settlement.save(update_fields=["status", "updated_at"])
     if payment_status:
         settlement.tranche.payment_status = payment_status
         settlement.tranche.save(update_fields=["payment_status", "updated_at"])
@@ -224,21 +279,25 @@ def _finish(settlement: SettlementRecord, settlement_status: str, payment_status
 
 def _apply_confirmed(settlement: SettlementRecord, result: TxResult, ledger) -> SettlementRecord:
     paid = millimes_to_tnd(int(result.event_args.get("amount", 0)))
-    with transaction.atomic():
-        settlement.contract_address, settlement.chain_id, settlement.network = (
-            result.contract_address, result.chain_id, result.network)
-        _store_receipt(settlement, result.tx_hash, ChainConfirmationStatus.CONFIRMED, result, ledger)
-        if paid != settlement.approved_amount_tnd:  # chain and backend disagree: never mark as paid
-            return _finish(settlement, SettlementStatus.SETTLEMENT_FAILED, TranchePaymentStatus.FAILED,
-                           "CHAIN_INCONSISTENCY", f"On-chain amount {paid} != approved {settlement.approved_amount_tnd}",
-                           {"tx_hash": result.tx_hash})
-        tranche = settlement.tranche
-        tranche.settled_amount_tnd = paid
-        tranche.save(update_fields=["settled_amount_tnd", "updated_at"])
-        return _finish(settlement, SettlementStatus.SETTLEMENT_CONFIRMED, TranchePaymentStatus.SETTLED,
-                       "CHAIN_SETTLEMENT_CONFIRMED", after={"tx_hash": result.tx_hash, "block": result.block_number,
-                                                           "amount_tnd": str(paid),
-                                                           "idempotent_replay": result.idempotent_replay})
+    if paid != settlement.approved_amount_tnd:  # chain and backend disagree: never mark as paid
+        settlement = _record_receipt(settlement, ChainConfirmationStatus.FAILED, result.tx_hash, result, ledger)
+        _audit("CHAIN_INCONSISTENCY", "SETTLEMENT", settlement.id, settlement.municipality,
+               reason=f"On-chain amount {paid} != approved {settlement.approved_amount_tnd}",
+               after={"tx_hash": result.tx_hash})
+        return settlement
+    try:
+        settlement = _record_receipt(settlement, ChainConfirmationStatus.CONFIRMED, result.tx_hash, result, ledger)
+    except APIException as exc:
+        # Paid on-chain but the backend refused to book it (e.g. envelope exceeded). Keep the tx hash as PENDING
+        # so chain_reconcile retries, and alert: this needs a human decision.
+        settlement = _record_receipt(settlement, ChainConfirmationStatus.PENDING, result.tx_hash, result, ledger)
+        _audit("CHAIN_INCONSISTENCY", "SETTLEMENT", settlement.id, settlement.municipality,
+               reason=f"Confirmed on-chain but not booked: {exc.detail}", after={"tx_hash": result.tx_hash})
+        return settlement
+    _audit("CHAIN_SETTLEMENT_CONFIRMED", "SETTLEMENT", settlement.id, settlement.municipality,
+           after={"tx_hash": result.tx_hash, "block": result.block_number, "amount_tnd": str(paid),
+                  "idempotent_replay": result.idempotent_replay})
+    return settlement
 
 
 def execute_settlement(settlement: SettlementRecord, ledger: LedgerService | None = None) -> SettlementRecord:
@@ -269,17 +328,14 @@ def execute_settlement(settlement: SettlementRecord, ledger: LedgerService | Non
                                                                "approval_record": str(settlement.approval_record_id)})
         result = ledger.release_tranche(tranche.id, settlement.idempotency_key, settlement.commitment_hash)
     except TransactionPendingError as exc:
-        _store_receipt(settlement, exc.tx_hash, ChainConfirmationStatus.PENDING, None, ledger)
-        return _finish(settlement, SettlementStatus.SETTLEMENT_PENDING, TranchePaymentStatus.SETTLEMENT_PENDING,
-                       "CHAIN_SETTLEMENT_PENDING", after={"tx_hash": exc.tx_hash})
+        return _record_receipt(settlement, ChainConfirmationStatus.PENDING, exc.tx_hash, None, ledger)
     except TransactionRevertedError as exc:
-        _store_receipt(settlement, exc.tx_hash, ChainConfirmationStatus.REVERTED, None, ledger)
-        return _finish(settlement, SettlementStatus.SETTLEMENT_REVERTED, TranchePaymentStatus.REVERTED,
-                       "CHAIN_SETTLEMENT_REVERTED", str(exc), {"tx_hash": exc.tx_hash})
+        return _record_receipt(settlement, ChainConfirmationStatus.REVERTED, exc.tx_hash, None, ledger)
     except ContractRevertError as exc:  # refused during simulation: nothing was sent
         return _finish(settlement, SettlementStatus.SETTLEMENT_REVERTED, TranchePaymentStatus.REVERTED,
-                       "CHAIN_SETTLEMENT_REFUSED", str(exc), {"error": exc.error_name, "args": {k: str(v) for k, v in exc.args_dict.items()}})
-    except ChainUnavailableError as exc:
+                       "CHAIN_SETTLEMENT_REFUSED", str(exc),
+                       {"error": exc.error_name, "args": {k: str(v) for k, v in exc.args_dict.items()}})
+    except ChainUnavailableError as exc:  # nothing sent: tranche stays SETTLEMENT_PENDING, retried by reconcile
         return _finish(settlement, SettlementStatus.CHAIN_UNAVAILABLE, None, "CHAIN_UNAVAILABLE", str(exc))
     except LedgerError as exc:
         return _finish(settlement, SettlementStatus.SETTLEMENT_FAILED, TranchePaymentStatus.FAILED,
@@ -302,14 +358,8 @@ def reconcile_settlement(settlement: SettlementRecord, ledger: LedgerService | N
         return settlement
     if result.confirmed:
         return _apply_confirmed(settlement, result, ledger)
-    if result.confirmation_status.value == ChainConfirmationStatus.REVERTED:
-        _store_receipt(settlement, receipt.transaction_hash, ChainConfirmationStatus.REVERTED, result, ledger)
-        return _finish(settlement, SettlementStatus.SETTLEMENT_REVERTED, TranchePaymentStatus.REVERTED,
-                       "CHAIN_SETTLEMENT_REVERTED", after={"tx_hash": receipt.transaction_hash})
-    if result.confirmation_status.value == ChainConfirmationStatus.FAILED:
-        _store_receipt(settlement, receipt.transaction_hash, ChainConfirmationStatus.FAILED, result, ledger)
-        return _finish(settlement, SettlementStatus.SETTLEMENT_FAILED, TranchePaymentStatus.FAILED,
-                       "CHAIN_SETTLEMENT_FAILED", after={"tx_hash": receipt.transaction_hash})
+    if result.confirmation_status.value in (ChainConfirmationStatus.REVERTED, ChainConfirmationStatus.FAILED):
+        return _record_receipt(settlement, result.confirmation_status.value, receipt.transaction_hash, result, ledger)
     return settlement  # still pending
 
 
@@ -330,10 +380,10 @@ def reconcile_all(ledger: LedgerService | None = None) -> dict[str, int]:
 def verify_settlement_record(settlement: SettlementRecord, ledger: LedgerService | None = None) -> dict:
     """Auditor check: recompute the commitment from the recorded evidence and compare with the chain."""
     ledger = ledger or get_ledger()
-    requested = AuditEvent.objects.filter(action="SETTLEMENT_REQUESTED", target_id=str(settlement.id)).first()
-    evidence = (requested.after_state or {}).get("evidence_hashes", []) if requested else []
+    committed = AuditEvent.objects.filter(action="SETTLEMENT_EVIDENCE_COMMITTED", target_id=str(settlement.id)).first()
+    evidence = (committed.after_state or {}).get("evidence_hashes", []) if committed else []
     recomputed = to_hex32(settlement_commitment(settlement.tranche_id, settlement_id_from_key(settlement.idempotency_key),
-                                                evidence, _derived_salt("settlement", settlement.id)))
+                                                evidence, settlement_salt(settlement.idempotency_key)))
     onchain = ledger.verify_settlement(settlement.commitment_hash)
     receipt = OnChainReceipt.objects.filter(settlement=settlement).first()
     tx_check = ledger.verify_transaction(receipt.transaction_hash, "TrancheReleased").confirmation_status.value if receipt else None
