@@ -379,3 +379,22 @@ def test_missing_pepper_is_refused_outside_debug(settings, monkeypatch):
     settings.DEBUG = True  # local demo only: derived fallback, no crash
     monkeypatch.delenv("BALADIYA_VOTER_PEPPER")
     assert len(services._pepper()) == 32
+
+
+def test_demo_command_runs_every_step(ledger, settings):
+    settings.DEBUG = True
+    out = StringIO()
+    call_command("chain_demo", stdout=out)
+    text = out.getvalue()
+    assert "UNEXPECTED" not in text and "Demo complete" in text
+    for expected in ("NullifierAlreadyUsed", "cannot authorize payments", "SETTLEMENT_CONFIRMED",
+                     "consistent=True", "on-chain status REVOKED", "disbursed still 10000.000 TND"):
+        assert expected in text, expected
+
+
+def test_demo_command_refuses_outside_debug(ledger, settings):
+    from django.core.management.base import CommandError
+
+    settings.DEBUG = False
+    with pytest.raises(CommandError, match="DEBUG"):
+        call_command("chain_demo")

@@ -13,7 +13,7 @@ service and the integration with Person A's `integrations.SettlementRecord` / `O
 | `test/ResidencyCredentials.t.sol` | Tests: credentials, expiry, revocation, municipality binding, nullifiers |
 | `test/SecurityEdgeCases.t.sol` | Tests: input validation, role escalation, pause, privacy of emitted data |
 | `test/LedgerInvariants.t.sol` | Stateful fuzzing: 4 invariants over random legitimate and malicious call sequences |
-| `SECURITY.md` | Security review: methodology, threat model, findings, A.20 checklist |
+| `SECURITY.md` | Security review: contract and off-chain layers, threat model, findings, A.20 checklist |
 | `../.gas-snapshot` | Gas cost of every test (`forge snapshot --check` detects regressions) |
 | `script/Deploy.s.sol` | Deployment script (roles from environment variables) |
 | `abi/BaladiyaTrustLedger.json` | Contract ABI for Web3.py / the backend (`forge inspect BaladiyaTrustLedger abi --json`) |
@@ -135,4 +135,6 @@ Expected: `ONCHAIN EXECUTION COMPLETE & SUCCESSFUL.` and `contracts/deployments/
   `web3_zk_client.py` now wraps the real service; template `TuniSovereignLedger.sol` replaced.
 * Phase 6 (done): Django integration in `apps/chain/` on Person A's models (settlements, receipts, credentials,
   participation, reconciliation, 4 management commands), 17 integration tests.
-* Next: documentation and defense preparation (Phase 7).
+* Phase 7 (done): security review extended to the off-chain layers (`SECURITY.md` §5), architecture diagrams
+  (`docs/blockchain-architecture.md`), integration guide (`docs/blockchain-integration.md`), scripted demo
+  (`python manage.py chain_demo`, `docs/blockchain-demo.md`), defense preparation (`docs/person-c-defense.md`).

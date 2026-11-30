@@ -142,16 +142,19 @@ python manage.py chain_settle --pending
 python manage.py chain_reconcile --verify-confirmed
 ```
 
+`python manage.py chain_demo` runs the whole story on a fresh demo municipality (local Anvil + `DEBUG` only); see
+`docs/blockchain-demo.md`.
+
 ## 6. Tests
 
 ```powershell
 .venv\Scripts\python -m pytest tests/blockchain -v
 ```
 
-`test_web3_service.py` + `test_commitments.py` (31 tests) and `test_django_integration.py` (18 tests, Person A's
+`test_web3_service.py` + `test_commitments.py` (31 tests) and `test_django_integration.py` (22 tests, Person A's
 real models and services: full settlement incl. budget envelope booking, idempotency, paid-but-not-bookable recovery, AI/citizen/contractor approval refused, missing evidence, contract refusal,
 chain unavailable → reconciled, pending → reconciled, credentials, participation, no personal data on-chain,
-management commands). They start a real Anvil node (Foundry must be installed) and deploy a fresh contract per test:
+management commands, shared pepper with Person B, demo command). They start a real Anvil node (Foundry must be installed) and deploy a fresh contract per test:
 connection checks (wrong chain, missing contract, bad/missing/stale ABI, unreachable node), recovery from temporary
 network failures, full settlement with event decoding, decoded reverts (nothing sent), unauthorized calls,
 key without role, signing with a private key, idempotent duplicate requests, pending → confirmed, reverted and

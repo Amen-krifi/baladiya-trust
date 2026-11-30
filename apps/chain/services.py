@@ -92,6 +92,7 @@ def set_ledger(ledger: LedgerService | None) -> None:
 
 
 PEPPER_ENV_NAMES = ("BALADIYA_VOTER_PEPPER", "LEDGER_COMMITMENT_PEPPER")  # shared with Person B's skill; 2nd = old alias
+_pepper_fallback_warned = False
 
 
 def _pepper() -> bytes:
@@ -108,7 +109,10 @@ def _pepper() -> bytes:
                 raise ImproperlyConfigured(f"{name} must be a long random secret (>= 16 characters)")
             return value.encode()
     if settings.DEBUG:
-        logger.warning("BALADIYA_VOTER_PEPPER not set: using a SECRET_KEY-derived pepper (DEBUG only)")
+        global _pepper_fallback_warned
+        if not _pepper_fallback_warned:
+            logger.warning("BALADIYA_VOTER_PEPPER not set: using a SECRET_KEY-derived pepper (DEBUG only)")
+            _pepper_fallback_warned = True
         return hmac.new(settings.SECRET_KEY.encode(), b"baladiya-ledger-pepper", hashlib.sha256).digest()
     raise ImproperlyConfigured("Set BALADIYA_VOTER_PEPPER (shared with Person B's ZKSoulboundResidencyVoterSkill)")
 
