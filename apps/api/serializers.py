@@ -98,6 +98,30 @@ class QFAllocationResultSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class QFAllocationItemInputSerializer(serializers.Serializer):
+    proposal_id = serializers.UUIDField()
+    qf_score = serializers.DecimalField(max_digits=18, decimal_places=6, min_value=Decimal("0"))
+    raw_matching_amount_tnd = serializers.DecimalField(
+        max_digits=14, decimal_places=3, min_value=Decimal("0")
+    )
+    allocated_matching_tnd = serializers.DecimalField(
+        max_digits=14, decimal_places=3, min_value=Decimal("0")
+    )
+
+
+class QFAllocationBatchInputSerializer(serializers.Serializer):
+    formula_version = serializers.CharField(max_length=64, default="qf_standard_v1")
+    agent_execution_id = serializers.UUIDField(required=False, allow_null=True)
+    allocations = QFAllocationItemInputSerializer(many=True, allow_empty=False)
+
+
+class BudgetReserveSerializer(serializers.Serializer):
+    amount_tnd = serializers.DecimalField(
+        max_digits=14, decimal_places=3, min_value=Decimal("0.001")
+    )
+    reason = serializers.CharField(max_length=255, required=False, default="Round reservation")
+
+
 class FundingRoundSerializer(serializers.ModelSerializer):
     qf_allocations = QFAllocationResultSerializer(many=True, read_only=True)
 

@@ -6,9 +6,9 @@ All `/api/v1/` endpoints require SimpleJWT Bearer authentication (`Authorization
 |---|---|---|
 | `/api/v1/municipalities/` | `GET`, `POST`, `PATCH` | Authenticated read (own municipality unless `NATIONAL_ADMIN`); writes `NATIONAL_ADMIN` only |
 | `/api/v1/municipalities/{id}/context/` | `GET` | Returns typed `MunicipalContextDTO` (budget envelopes + open rounds) |
-| `/api/v1/budgets/` | `GET`, `POST`, `PATCH` | Scoped read (`remaining_amount_tnd`, `unpaid_committed_tnd`); writes `NATIONAL_ADMIN` only |
+| `/api/v1/budgets/` (`+ POST /{id}/reserve/`) | `GET`, `POST`, `PATCH` | Scoped read (`remaining_amount_tnd`, `unpaid_committed_tnd`); writes & reservations `NATIONAL_ADMIN` only |
 | `/api/v1/proposals/` | `GET`, `POST`, `PATCH`, `DELETE` | Scoped by caller municipality (client-supplied `municipality` ignored for non-admins); edit/delete only by `submitter` while `DRAFT`/`SUBMITTED` |
-| `/api/v1/funding-rounds/` | `GET`, `POST`, `PATCH` | Scoped read with QF summaries; writes `NATIONAL_ADMIN` only |
+| `/api/v1/funding-rounds/` (`+ POST /{id}/qf-allocations/`) | `GET`, `POST`, `PATCH` | Scoped read with QF summaries; round writes `NATIONAL_ADMIN` only; `qf-allocations` restricted to `REGIONAL_AUDITOR`/`NATIONAL_ADMIN`/`AGENT_SERVICE` |
 | `/api/v1/funding-rounds/{id}/contributions/` | `POST` | Idempotent (`idempotency_key`: `201` created, `200` exact replay, `409` conflict); requires `OPEN` round within `[starts_at, ends_at]`, active credential if configured, and same municipality |
 | `/api/v1/contributions/` | `GET` | Citizens see own contributions; auditors/admins see municipal scope |
 | `/api/v1/projects/` | `GET`, `POST`, `PATCH` | Scoped read with nested milestones & tranches; writes `NATIONAL_ADMIN` only |

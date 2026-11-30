@@ -20,6 +20,15 @@ Persons B, C, and D must call these typed Python service functions (or their RES
 | `record_verified_chain_receipt(data: ChainReceiptInput, actor) -> OnChainReceiptDTO` | C (Web3.py) | Rejects `CONFIRMED` unless `transaction_status == 1`, `block_number > 0`, and `event_name` present; handles `PENDING`/`FAILED`/`REVERTED`/`CHAIN_UNAVAILABLE`; atomically updates `BudgetEnvelope.disbursed_amount_tnd` |
 | `publish_domain_event(event: DomainEventDTO) -> DomainEventDTO` | A -> D | Strips PII and notifies registered SSE/Channels subscribers |
 
+## Financial & QF Invariant Services (`apps/budgeting/services.py`)
+
+| Function | Caller | Behavior & Guarantees |
+|---|---|---|
+| `reserve_budget_for_round(...) -> BudgetEnvelope` | `NATIONAL_ADMIN` | `select_for_update()` row lock; prevents negative `remaining_amount_tnd` |
+| `release_reserved_budget(...) -> BudgetEnvelope` | `NATIONAL_ADMIN` | `select_for_update()` row lock; releases unused reservation |
+| `allocate_budget_to_project(...) -> WorkProject` | `NATIONAL_ADMIN` | Requires `Proposal.status == APPROVED`; moves funds atomically into `allocated_amount_tnd` |
+| `record_qf_allocations(...) -> list[QFAllocationResult]` | `AGENT_SERVICE` / Auditor / Admin | Enforces `sum(allocated_matching_tnd) <= matching_pool_tnd`, `direct + matching <= budget_cap_tnd`, verifies `qf_standard_v1` on `MONETARY_TND` inputs only, stores `VERIFIED_SUPPORT_WEIGHT` separately |
+
 ## HTTP Wrappers (for remote containers)
 - `GET /api/v1/municipalities/{id}/context/`
 - `POST /api/v1/agent-executions/`, `POST /api/v1/agent-executions/{id}/steps/`, `POST /api/v1/agent-executions/{id}/complete/`

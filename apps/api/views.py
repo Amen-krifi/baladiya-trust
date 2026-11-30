@@ -28,6 +28,7 @@ from apps.api.serializers import (
     ApprovalCreateSerializer,
     ApprovalRecordSerializer,
     BudgetEnvelopeSerializer,
+    BudgetReserveSerializer,
     ContributionCreateSerializer,
     ContributionSerializer,
     FundingRoundSerializer,
@@ -37,6 +38,8 @@ from apps.api.serializers import (
     MilestoneSerializer,
     MunicipalitySerializer,
     ProposalSerializer,
+    QFAllocationBatchInputSerializer,
+    QFAllocationResultSerializer,
     SettlementRecordSerializer,
     WorkProjectSerializer,
 )
@@ -44,6 +47,11 @@ from apps.api.services import (
     ingest_inspection_packet,
     record_human_approval,
     record_idempotent_contribution,
+)
+from apps.budgeting.services import (
+    QFProposalAllocationInput,
+    record_qf_allocations,
+    reserve_budget_for_round,
 )
 from apps.budgeting.models import (
     BudgetEnvelope,
@@ -127,6 +135,24 @@ class BudgetEnvelopeViewSet(viewsets.ModelViewSet):
             self.request.user,
         )
 
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="reserve",
+        permission_classes=[IsNationalAdmin],
+    )
+    def reserve(self, request, pk=None):
+        envelope = self.get_object()
+        serializer = BudgetReserveSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        updated = reserve_budget_for_round(
+            envelope_id=envelope.id,
+            amount_tnd=serializer.validated_data["amount_tnd"],
+            actor=request.user,
+            reason=serializer.validated_data["reason"],
+        )
+        return Response(BudgetEnvelopeSerializer(updated).data, status=status.HTTP_200_OK)
+
 
 class FundingRoundViewSet(viewsets.ModelViewSet):
     """GET/POST /api/v1/funding-rounds/ and POST /api/v1/funding-rounds/{id}/contributions/."""
@@ -141,12 +167,13 @@ class FundingRoundViewSet(viewsets.ModelViewSet):
         return [permissions.IsAuthenticated()]
 
     def get_queryset(self):
-        return scope_queryset_to_municipality(
-            FundingRound.objects.select_related("municipality", "budget_envelope").prefetch_related(
-                "qf_allocations"
-            ),
-            self.request.user,
+        user = self.request.user
+        qs = FundingRound.objects.select_related("municipality", "budget_envelope").prefetch_related(
+            "qf_allocations"
         )
+        if user.role in (UserRole.NATIONAL_ADMIN, UserRole.AGENT_SERVICE):
+            return qs
+        return scope_queryset_to_municipality(qs, user)
 
     @action(
         detail=True,
@@ -174,6 +201,39 @@ class FundingRoundViewSet(viewsets.ModelViewSet):
         return Response(
             ContributionSerializer(contribution).data,
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="qf-allocations",
+        permission_classes=[(IsRegionalAuditor | IsAgentService)],
+    )
+    def qf_allocations(self, request, pk=None):
+        funding_round = self.get_object()
+        serializer = QFAllocationBatchInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        items = [
+            QFProposalAllocationInput(
+                proposal_id=item["proposal_id"],
+                qf_score=item["qf_score"],
+                raw_matching_amount_tnd=item["raw_matching_amount_tnd"],
+                allocated_matching_tnd=item["allocated_matching_tnd"],
+            )
+            for item in data["allocations"]
+        ]
+        results = record_qf_allocations(
+            funding_round_id=funding_round.id,
+            formula_version=data["formula_version"],
+            allocations=items,
+            actor=request.user,
+            agent_execution_id=data.get("agent_execution_id"),
+        )
+        return Response(
+            QFAllocationResultSerializer(results, many=True).data,
+            status=status.HTTP_200_OK,
         )
 
 
