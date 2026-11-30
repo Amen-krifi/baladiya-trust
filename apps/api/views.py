@@ -368,13 +368,16 @@ class AnomalyEventViewSet(viewsets.ModelViewSet):
         return scope_queryset_to_municipality(qs, user)
 
     def perform_create(self, serializer):
-        project = serializer.validated_data["project"]
+        project = serializer.validated_data.get("project")
+        funding_round = serializer.validated_data.get("funding_round")
+        municipality = project.municipality if project is not None else funding_round.municipality
+
         user = self.request.user
         if user.role != UserRole.AGENT_SERVICE and not user_can_access_municipality(
-            user, project.municipality_id
+            user, municipality.id
         ):
             raise exceptions.PermissionDenied("Cross-municipality anomaly write forbidden.")
-        serializer.save(municipality=project.municipality)
+        serializer.save(municipality=municipality)
 
     @action(
         detail=True,

@@ -396,6 +396,29 @@ def test_inspections_anomalies_approvals_and_settlement_read_endpoints(api_clien
     )
     assert rev_resp.status_code == 200
 
+    # Agent can also persist a Sybil vote anomaly tied only to funding_round (no WorkProject yet).
+    api_client.force_authenticate(user=agent)
+    sybil_resp = api_client.post(
+        "/api/v1/anomalies/",
+        {
+            "event_id": str(uuid.uuid4()),
+            "funding_round": str(seed_domain["open_round"].id),
+            "detector_name": "SybilVoteDetector",
+            "detector_version": "v1",
+            "anomaly_type": "SYBIL_VOTE_BURST",
+            "score": "0.930000",
+            "severity": AnomalySeverity.HIGH,
+            "explanation": "Coordinated burst in funding round.",
+            "detected_at": timezone.now().isoformat(),
+        },
+        format="json",
+    )
+    assert sybil_resp.status_code == 201
+    assert sybil_resp.data["project"] is None
+    assert str(sybil_resp.data["municipality"]) == str(tunis.id)
+
+    api_client.force_authenticate(user=auditor)
+
     appr_resp = api_client.post("/api/v1/approvals/", approval_payload, format="json")
     assert appr_resp.status_code == 201
     tranche.refresh_from_db()

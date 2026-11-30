@@ -64,6 +64,7 @@ INSTALLED_APPS = [
     "apps.works",
     "apps.integrations",
     "apps.api",
+    "apps.graphql",
 ]
 
 MIDDLEWARE = [

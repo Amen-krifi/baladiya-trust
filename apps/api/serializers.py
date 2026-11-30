@@ -87,6 +87,8 @@ class QFAllocationResultSerializer(serializers.ModelSerializer):
             "proposal",
             "formula_version",
             "eligible_contributor_count",
+            "verified_support_count",
+            "total_support_weight",
             "direct_contributions_tnd",
             "qf_score",
             "raw_matching_amount_tnd",
@@ -359,6 +361,20 @@ class AnomalyEventSerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = ("id", "municipality", "reviewed_by", "created_at", "updated_at")
+
+    def validate(self, attrs):
+        project = attrs.get("project")
+        funding_round = attrs.get("funding_round")
+        if project is None and funding_round is None:
+            raise serializers.ValidationError(
+                "At least one of 'project' or 'funding_round' must be provided."
+            )
+        if project is not None and funding_round is not None:
+            if project.municipality_id != funding_round.municipality_id:
+                raise serializers.ValidationError(
+                    "project and funding_round must belong to the same municipality."
+                )
+        return attrs
 
 
 class AnomalyReviewSerializer(serializers.Serializer):
