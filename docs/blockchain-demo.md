@@ -102,7 +102,7 @@ forge test                                              # 55 Solidity tests incl
 | Step | Point to make |
 |---|---|
 | 2 | Residency is checked off-chain by a human; the chain only holds a commitment, never a name or ID number. |
-| 3-4 | The nullifier is per round: the same citizen cannot vote twice, and votes in different rounds cannot be linked. The contract itself refuses the replay. |
+| 3-4 | The nullifier is tied to the round and the proposal: the same citizen cannot support the same proposal twice in a round, and votes in different rounds cannot be linked. The contract itself refuses the replay. |
 | 5 | The AI agent can prepare a payment but never authorize one: human approval and contract roles stay in control. |
 | 6 | "Confirmed" means: receipt status 1, right contract, expected event decoded. Only then does Person A's service book the money. |
 | 7 | Idempotency: a retry returns the original result; nothing is paid twice. |
