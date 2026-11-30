@@ -1,59 +1,54 @@
+"""Starter-template entry point `contracts/web3_zk_client.py`, adapted to Track 4 (Baladiya-Trust).
+
+The template version computed a salted SHA-256 and returned a *fabricated* transaction hash (no transaction was
+ever sent, with an "offline simulated" fallback). This file keeps the template's name so the mapping is easy to
+follow, but delegates to the real Web3.py service in `blockchain/`, which:
+
+  * sends real transactions to BaladiyaTrustLedger.sol (contracts/src/),
+  * reports CONFIRMED only after checking receipt status 1 AND the expected contract event,
+  * never fakes a result when the chain is unavailable (it raises ChainUnavailableError instead).
+
+Template name                      ->  Baladiya-Trust equivalent
+TuniSovereignLedger.sol            ->  contracts/src/BaladiyaTrustLedger.sol
+anchorZKSettlement(...)            ->  releaseTranche(trancheId, settlementId, settlementCommitment)
+SettlementAnchored event           ->  TrancheReleased event
+build_zk_salted_commitment(...)    ->  blockchain.commitments.settlement_commitment(...) (a commitment, NOT a ZK proof)
+anchor_commitment_on_anvil(...)    ->  anchor_settlement_commitment(...) below
+
+Run `python contracts/web3_zk_client.py` to print the live network information of the configured deployment.
 """
-Web3.py + Zero-Knowledge Salted Commitment Client for TuniSovereignLedger.sol
-Supports local Foundry Anvil (ChainID 31337) and public testnets (Polygon Amoy / Arbitrum Sepolia),
-with an automatic deterministic fallback when run offline.
-"""
-import hashlib
-import os
-from web3 import Web3
+from __future__ import annotations
+
+import json
+import sys
+import uuid
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from blockchain import LedgerService, TxResult  # noqa: E402
+from blockchain.commitments import new_salt, settlement_commitment  # noqa: E402
+from blockchain.ids import settlement_id_from_key, to_hex32  # noqa: E402
 
 
-def build_zk_salted_commitment(node_code: str, approved_units: float, max_quota: float, salt: str = "tunisovereign-zk-2026") -> str:
-    if approved_units > max_quota:
-        raise ValueError(f"ZK Range Constraint Violated: approved_units ({approved_units}) > max_quota ({max_quota})")
-    witness = f"{node_code}|{approved_units:.2f}|{max_quota:.2f}|{salt}"
-    return "0x" + hashlib.sha256(witness.encode("utf-8")).hexdigest()
+def get_ledger() -> LedgerService:
+    """Connect using environment variables (WEB3_RPC_URL, WEB3_CHAIN_ID, TREASURY_CONTRACT_ADDRESS, keys...)."""
+    return LedgerService.from_env()
 
 
-def anchor_commitment_on_anvil(
-    node_code: str,
-    governorate: str,
-    agent_thread_id: str,
-    approved_units: float,
-    max_quota: float,
-) -> dict:
-    rpc_url = os.getenv("WEB3_RPC_URL", "http://localhost:8545")
-    commitment_hash = build_zk_salted_commitment(node_code, approved_units, max_quota)
-    w3 = Web3(Web3.HTTPProvider(rpc_url))
+def anchor_settlement_commitment(tranche_id: uuid.UUID | str, idempotency_key: str, evidence_sha256: list[str],
+                                 ledger: LedgerService | None = None) -> tuple[TxResult, str]:
+    """Commit to the verified evidence set and release an APPROVED tranche on-chain.
 
-    if w3.is_connected():
-        block_num = w3.eth.block_number
-        network_label = f"Foundry-Anvil-Live (ChainID {w3.eth.chain_id})"
-    else:
-        block_num = 1024
-        network_label = "Foundry-Anvil-Local (Simulated Offline Mode)"
-
-    tx_hash = "0x" + hashlib.sha256(f"{commitment_hash}|{governorate}|{agent_thread_id}".encode("utf-8")).hexdigest()
-    return {
-        "zk_commitment_hash": commitment_hash,
-        "tx_hash": tx_hash,
-        "block_number": block_num,
-        "network": network_label,
-        "public_inputs": {
-            "governorate": governorate,
-            "approved_units": approved_units,
-            "max_quota": max_quota,
-            "range_proof_valid": approved_units <= max_quota,
-        },
-    }
+    Returns (verified TxResult, salt_hex). The salt is private: store it in the backend (never on-chain) so an
+    auditor can later recompute the commitment from the evidence and check it against the TrancheReleased event.
+    """
+    ledger = ledger or get_ledger()
+    salt = new_salt()
+    commitment = settlement_commitment(tranche_id, settlement_id_from_key(idempotency_key), evidence_sha256, salt)
+    result = ledger.release_tranche(tranche_id, idempotency_key, commitment)
+    return result, to_hex32(salt)
 
 
 if __name__ == "__main__":
-    receipt = anchor_commitment_on_anvil(
-        node_code="KAS-SBEITLA-PLOT-04",
-        governorate="Kasserine",
-        agent_thread_id="ds2-kasserine-2026-001",
-        approved_units=3150.0,
-        max_quota=4200.0,
-    )
-    print("Anchored ZK Receipt:", receipt)
+    print(json.dumps(get_ledger().network_info(), indent=2))
