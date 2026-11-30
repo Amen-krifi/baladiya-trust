@@ -66,6 +66,7 @@ INSTALLED_APPS = [
     "apps.api",
     "apps.graphql",
     "apps.realtime",
+    "apps.chain",  # Person C: blockchain integration (no models)
 ]
 
 MIDDLEWARE = [

@@ -1,0 +1,30 @@
+# Foundry configuration for the Baladiya-Trust blockchain layer (Person C).
+# forge build  -> compiles contracts/*.sol into contracts/out/
+# forge test   -> runs the Solidity tests in contracts/test/
+# Same compiler + optimizer as the Django/py-solc-x side (Web3.py integration, later phases),
+# so the bytecode deployed from Python (Web3.py, later phases) and from Foundry is identical.
+[profile.default]
+src = "contracts/src"
+test = "contracts/test"
+script = "contracts/script"
+out = "contracts/out"
+cache_path = "contracts/cache"
+libs = ["contracts/lib"]
+solc_version = "0.8.24"
+optimizer = true
+optimizer_runs = 200
+evm_version = "cancun"
+fs_permissions = [{ access = "read-write", path = "./contracts/deployments" }]
+remappings = [
+    "forge-std/=contracts/lib/forge-std/src/",
+    "@openzeppelin/contracts/=contracts/lib/openzeppelin-contracts/contracts/",
+]
+
+# Stateful fuzzing: 128 random call sequences of 64 calls each (~8k calls per invariant).
+[invariant]
+runs = 128
+depth = 64
+fail_on_revert = false
+
+[fmt]
+line_length = 120
