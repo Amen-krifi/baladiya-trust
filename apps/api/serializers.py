@@ -283,6 +283,16 @@ class MilestoneProgressSerializer(serializers.Serializer):
     completion_percentage = serializers.IntegerField(min_value=0, max_value=100)
 
 
+class MilestoneVerifySerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=["VERIFIED", "REJECTED"])
+    reason = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class InspectionReviewSerializer(serializers.Serializer):
+    review_status = serializers.ChoiceField(choices=["ACCEPTED", "FLAGGED", "REJECTED"])
+    reason = serializers.CharField(required=False, allow_blank=True, default="")
+
+
 class WorkProjectSerializer(serializers.ModelSerializer):
     milestones = MilestoneSerializer(many=True, read_only=True)
 

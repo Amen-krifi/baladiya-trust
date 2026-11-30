@@ -33,9 +33,11 @@ from apps.api.serializers import (
     ContributionSerializer,
     FundingRoundSerializer,
     InspectionCreateSerializer,
+    InspectionReviewSerializer,
     InspectionSerializer,
     MilestoneProgressSerializer,
     MilestoneSerializer,
+    MilestoneVerifySerializer,
     MunicipalitySerializer,
     ProposalSerializer,
     QFAllocationBatchInputSerializer,
@@ -76,6 +78,11 @@ from apps.integrations.services import (
     record_verified_chain_receipt,
     request_settlement,
     start_agent_execution,
+)
+from apps.works.evidence import (
+    review_inspection_record,
+    validate_and_store_evidence_upload,
+    verify_milestone_completion,
 )
 from apps.works.models import (
     AnomalyEvent,
@@ -370,6 +377,25 @@ class MilestoneViewSet(viewsets.ReadOnlyModelViewSet):
         milestone.save(update_fields=["completion_percentage", "status", "updated_at"])
         return Response(MilestoneSerializer(milestone).data, status=status.HTTP_200_OK)
 
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="verify",
+        permission_classes=[IsHumanApprover],
+    )
+    def verify(self, request, pk=None):
+        milestone = self.get_object()
+        self.check_object_permissions(request, milestone)
+        serializer = MilestoneVerifySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        updated = verify_milestone_completion(
+            milestone_id=milestone.id,
+            decision_status=serializer.validated_data["status"],
+            actor=request.user,
+            reason=serializer.validated_data["reason"],
+        )
+        return Response(MilestoneSerializer(updated).data, status=status.HTTP_200_OK)
+
 
 class InspectionViewSet(viewsets.ModelViewSet):
     """GET/POST /api/v1/inspections/ using the same validation/persistence service as gRPC."""
@@ -430,6 +456,40 @@ class InspectionViewSet(viewsets.ModelViewSet):
             InspectionSerializer(inspection).data,
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
         )
+
+    @action(
+        detail=False,
+        methods=["post"],
+        url_path="upload-evidence",
+        permission_classes=[permissions.IsAuthenticated],
+    )
+    def upload_evidence(self, request):
+        user = request.user
+        if user.role == UserRole.COOP_MEMBER and not user.is_contractor:
+            raise exceptions.PermissionDenied(
+                "Only contractors, auditors, admins, or service accounts may upload inspection evidence."
+            )
+        result = validate_and_store_evidence_upload(request.FILES.get("file"), actor=user)
+        return Response(result, status=status.HTTP_201_CREATED)
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="review",
+        permission_classes=[IsRegionalAuditor],
+    )
+    def review(self, request, pk=None):
+        inspection = self.get_object()
+        self.check_object_permissions(request, inspection)
+        serializer = InspectionReviewSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        updated = review_inspection_record(
+            inspection_id=inspection.id,
+            review_status=serializer.validated_data["review_status"],
+            actor=request.user,
+            reason=serializer.validated_data["reason"],
+        )
+        return Response(InspectionSerializer(updated).data, status=status.HTTP_200_OK)
 
 
 class AnomalyEventViewSet(viewsets.ModelViewSet):

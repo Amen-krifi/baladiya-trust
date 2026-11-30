@@ -8,6 +8,7 @@ and financial/state invariants instead of mutating database tables directly.
 from datetime import timedelta
 from decimal import Decimal
 import logging
+import re
 from typing import Callable
 import uuid
 
@@ -632,15 +633,34 @@ def record_verified_chain_receipt(data: ChainReceiptInput, actor) -> OnChainRece
             )
 
         if data.confirmation_status == ChainConfirmationStatus.CONFIRMED:
+            is_zero_tx = bool(re.fullmatch(r"0x0+", data.transaction_hash.strip(), re.I))
+            is_zero_addr = bool(re.fullmatch(r"0x0+", data.contract_address.strip(), re.I))
             if (
-                data.transaction_status != 1
+                is_zero_tx
+                or is_zero_addr
+                or data.transaction_status != 1
                 or not data.block_number
                 or data.block_number <= 0
                 or not data.event_name.strip()
             ):
                 raise exceptions.ValidationError(
-                    "CONFIRMED receipt requires transaction_status=1, block_number > 0, and event_name."
+                    "CONFIRMED receipt requires non-zero transaction_hash/contract_address, "
+                    "transaction_status=1, block_number > 0, and event_name."
                 )
+
+        was_confirmed = settlement.status == SettlementStatus.SETTLEMENT_CONFIRMED
+        if was_confirmed and data.confirmation_status != ChainConfirmationStatus.CONFIRMED:
+            raise ConflictAPIException(
+                "Cannot downgrade an already SETTLEMENT_CONFIRMED settlement."
+            )
+        if (
+            was_confirmed
+            and hasattr(settlement, "receipt")
+            and settlement.receipt.transaction_hash != data.transaction_hash
+        ):
+            raise ConflictAPIException(
+                "Confirmed settlement is already bound to a different transaction_hash."
+            )
 
         status_map = {
             ChainConfirmationStatus.PENDING: (
@@ -665,7 +685,6 @@ def record_verified_chain_receipt(data: ChainReceiptInput, actor) -> OnChainRece
             ),
         }
         new_settlement_status, new_payment_status = status_map[data.confirmation_status]
-        was_confirmed = settlement.status == SettlementStatus.SETTLEMENT_CONFIRMED
 
         receipt, _ = OnChainReceipt.objects.update_or_create(
             settlement=settlement,

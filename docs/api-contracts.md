@@ -13,7 +13,10 @@ All `/api/v1/` endpoints require SimpleJWT Bearer authentication (`Authorization
 | `/api/v1/contributions/` | `GET` | Citizens see own contributions; auditors/admins see municipal scope |
 | `/api/v1/projects/` | `GET`, `POST`, `PATCH` | Scoped read with nested milestones & tranches; writes `NATIONAL_ADMIN` only |
 | `/api/v1/milestones/{id}/submit-progress/` | `POST` | Assigned contractor (`ContractorAssignment`), municipal `REGIONAL_AUDITOR`, or `NATIONAL_ADMIN`; sets `EVIDENCE_SUBMITTED` only (never `VERIFIED`/`SETTLED`) |
+| `/api/v1/milestones/{id}/verify/` | `POST` | Human auditor/admin only (`IsHumanApprover`); requires at least one `ACCEPTED` inspection before marking `VERIFIED` |
 | `/api/v1/inspections/` | `GET`, `POST` | Scoped read; `POST` allowed for `REGIONAL_AUDITOR`, `NATIONAL_ADMIN`, `AGENT_SERVICE`, or assigned contractor with `can_submit_inspections=True`; idempotent on `event_id`; computes Haversine worksite distance |
+| `/api/v1/inspections/upload-evidence/` | `POST` | Validates extension (`.jpg/.jpeg/.png/.webp/.pdf`), MIME type, size (`<= MAX_UPLOAD_SIZE_BYTES`), stores under UUID path, returns SHA-256 hash |
+| `/api/v1/inspections/{id}/review/` | `POST` | `REGIONAL_AUDITOR` (scoped) or `NATIONAL_ADMIN` only (`ACCEPTED`/`FLAGGED`/`REJECTED`) |
 | `/api/v1/anomalies/` | `GET`, `POST` | `REGIONAL_AUDITOR` (scoped), `NATIONAL_ADMIN`, `AGENT_SERVICE` |
 | `/api/v1/anomalies/{id}/review/` | `POST` | Human `REGIONAL_AUDITOR` (scoped) or `NATIONAL_ADMIN` only |
 | `/api/v1/agent-executions/` (`+ POST /{id}/steps/`, `/{id}/complete/`) | `GET`, `POST` | `REGIONAL_AUDITOR` (scoped), `NATIONAL_ADMIN`, `AGENT_SERVICE` |
