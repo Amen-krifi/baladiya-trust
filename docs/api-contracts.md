@@ -5,6 +5,7 @@ All `/api/v1/` endpoints require SimpleJWT Bearer authentication (`Authorization
 | Endpoint | Methods | Allowed Roles & Rules |
 |---|---|---|
 | `/api/v1/municipalities/` | `GET`, `POST`, `PATCH` | Authenticated read (own municipality unless `NATIONAL_ADMIN`); writes `NATIONAL_ADMIN` only |
+| `/api/v1/municipalities/{id}/context/` | `GET` | Returns typed `MunicipalContextDTO` (budget envelopes + open rounds) |
 | `/api/v1/budgets/` | `GET`, `POST`, `PATCH` | Scoped read (`remaining_amount_tnd`, `unpaid_committed_tnd`); writes `NATIONAL_ADMIN` only |
 | `/api/v1/proposals/` | `GET`, `POST`, `PATCH`, `DELETE` | Scoped by caller municipality (client-supplied `municipality` ignored for non-admins); edit/delete only by `submitter` while `DRAFT`/`SUBMITTED` |
 | `/api/v1/funding-rounds/` | `GET`, `POST`, `PATCH` | Scoped read with QF summaries; writes `NATIONAL_ADMIN` only |
@@ -15,6 +16,6 @@ All `/api/v1/` endpoints require SimpleJWT Bearer authentication (`Authorization
 | `/api/v1/inspections/` | `GET`, `POST` | Scoped read; `POST` allowed for `REGIONAL_AUDITOR`, `NATIONAL_ADMIN`, `AGENT_SERVICE`, or assigned contractor with `can_submit_inspections=True`; idempotent on `event_id`; computes Haversine worksite distance |
 | `/api/v1/anomalies/` | `GET`, `POST` | `REGIONAL_AUDITOR` (scoped), `NATIONAL_ADMIN`, `AGENT_SERVICE` |
 | `/api/v1/anomalies/{id}/review/` | `POST` | Human `REGIONAL_AUDITOR` (scoped) or `NATIONAL_ADMIN` only |
-| `/api/v1/agent-executions/` | `GET` | `REGIONAL_AUDITOR` (scoped), `NATIONAL_ADMIN`, `AGENT_SERVICE` |
+| `/api/v1/agent-executions/` (`+ POST /{id}/steps/`, `/{id}/complete/`) | `GET`, `POST` | `REGIONAL_AUDITOR` (scoped), `NATIONAL_ADMIN`, `AGENT_SERVICE` |
 | `/api/v1/approvals/` | `GET`, `POST` | `IsHumanApprover` (`REGIONAL_AUDITOR` scoped or `NATIONAL_ADMIN`); blocks `AGENT_SERVICE`, submitters, contractors, and cross-municipality actors |
-| `/api/v1/settlements/` & `/api/v1/settlements/{id}/` | `GET` | Scoped read returning settlement status and nested `OnChainReceipt` |
+| `/api/v1/settlements/` (`+ POST /request/`, `/{id}/receipt/`) | `GET`, `POST` | Scoped read returning settlement status and nested `OnChainReceipt`; `request`/`receipt` restricted to `REGIONAL_AUDITOR`, `NATIONAL_ADMIN`, or `AGENT_SERVICE` |

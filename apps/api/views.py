@@ -53,7 +53,22 @@ from apps.budgeting.models import (
     ProposalStatus,
 )
 from apps.governance.models import ApprovalRecord, AuditEvent, Municipality
+from apps.integrations.contracts import (
+    AgentStepInput,
+    ChainReceiptInput,
+    CompleteAgentExecutionInput,
+    SettlementRequestInput,
+    StartAgentExecutionInput,
+)
 from apps.integrations.models import AgentExecution, SettlementRecord
+from apps.integrations.services import (
+    complete_agent_execution,
+    get_municipal_context,
+    record_agent_step,
+    record_verified_chain_receipt,
+    request_settlement,
+    start_agent_execution,
+)
 from apps.works.models import (
     AnomalyEvent,
     ContractorAssignment,
@@ -78,11 +93,22 @@ class MunicipalityViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         user = self.request.user
         qs = Municipality.objects.all()
-        if user.role == UserRole.NATIONAL_ADMIN:
+        if user.role in (UserRole.NATIONAL_ADMIN, UserRole.AGENT_SERVICE):
             return qs
         if user.municipality_id is None:
             return qs.none()
         return qs.filter(id=user.municipality_id)
+
+    @action(
+        detail=True,
+        methods=["get"],
+        url_path="context",
+        permission_classes=[permissions.IsAuthenticated],
+    )
+    def context(self, request, pk=None):
+        muni = self.get_object()
+        dto = get_municipal_context(muni.id, request.user)
+        return Response(dto.model_dump(mode="json"), status=status.HTTP_200_OK)
 
 
 class BudgetEnvelopeViewSet(viewsets.ModelViewSet):
@@ -410,7 +436,7 @@ class AnomalyEventViewSet(viewsets.ModelViewSet):
 
 
 class AgentExecutionViewSet(viewsets.ReadOnlyModelViewSet):
-    """GET /api/v1/agent-executions/ (auditors, admins, and agent service)."""
+    """GET/POST /api/v1/agent-executions/ and step/completion service actions."""
 
     serializer_class = AgentExecutionSerializer
     permission_classes = [(IsRegionalAuditor | IsAgentService)]
@@ -421,6 +447,24 @@ class AgentExecutionViewSet(viewsets.ReadOnlyModelViewSet):
         if user.role in (UserRole.NATIONAL_ADMIN, UserRole.AGENT_SERVICE):
             return qs
         return scope_queryset_to_municipality(qs, user)
+
+    def create(self, request, *args, **kwargs):
+        dto = start_agent_execution(StartAgentExecutionInput(**request.data), request.user)
+        return Response(dto.model_dump(mode="json"), status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path="steps")
+    def steps(self, request, pk=None):
+        execution = self.get_object()
+        payload = {**request.data, "agent_execution_id": execution.id}
+        dto = record_agent_step(AgentStepInput(**payload), request.user)
+        return Response(dto.model_dump(mode="json"), status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path="complete")
+    def complete(self, request, pk=None):
+        execution = self.get_object()
+        payload = {**request.data, "agent_execution_id": execution.id}
+        dto = complete_agent_execution(CompleteAgentExecutionInput(**payload), request.user)
+        return Response(dto.model_dump(mode="json"), status=status.HTTP_200_OK)
 
 
 class ApprovalRecordViewSet(viewsets.ModelViewSet):
@@ -462,15 +506,38 @@ class ApprovalRecordViewSet(viewsets.ModelViewSet):
 
 
 class SettlementRecordViewSet(viewsets.ReadOnlyModelViewSet):
-    """GET /api/v1/settlements/ and GET /api/v1/settlements/{id}/."""
+    """GET /api/v1/settlements/, POST /request/, and POST /{id}/receipt/."""
 
     serializer_class = SettlementRecordSerializer
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
-        return scope_queryset_to_municipality(
-            SettlementRecord.objects.select_related(
-                "municipality", "project", "milestone", "tranche", "receipt"
-            ),
-            self.request.user,
+        user = self.request.user
+        qs = SettlementRecord.objects.select_related(
+            "municipality", "project", "milestone", "tranche", "receipt"
         )
+        if user.role in (UserRole.NATIONAL_ADMIN, UserRole.AGENT_SERVICE):
+            return qs
+        return scope_queryset_to_municipality(qs, user)
+
+    @action(
+        detail=False,
+        methods=["post"],
+        url_path="request",
+        permission_classes=[(IsRegionalAuditor | IsAgentService)],
+    )
+    def request_settlement_action(self, request):
+        dto = request_settlement(SettlementRequestInput(**request.data), request.user)
+        return Response(dto.model_dump(mode="json"), status=status.HTTP_201_CREATED)
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="receipt",
+        permission_classes=[(IsRegionalAuditor | IsAgentService)],
+    )
+    def record_receipt(self, request, pk=None):
+        settlement = self.get_object()
+        payload = {**request.data, "settlement_id": settlement.id}
+        dto = record_verified_chain_receipt(ChainReceiptInput(**payload), request.user)
+        return Response(dto.model_dump(mode="json"), status=status.HTTP_200_OK)
