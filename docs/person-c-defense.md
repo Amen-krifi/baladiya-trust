@@ -8,8 +8,8 @@
 > I wrote a Solidity contract, `BaladiyaTrustLedger`, that enforces the money rules itself: a funding round has a
 > budget cap, projects cannot exceed it, a tranche must be approved by the treasury before the settlement agent can
 > release it, and it can be released only once. Roles are separated, so the AI agent's key can never approve or
-> create money. Residents get a soulbound, expiring, revocable credential, and each vote uses a round-specific
-> nullifier, so nobody can vote twice in a round.
+> create money. Residents get a soulbound, expiring, revocable credential, and each vote uses a nullifier tied to
+> the round and the proposal, so nobody can support the same proposal twice in a round.
 >
 > A Web3.py service connects the contract to Person A's Django models. A payment is marked confirmed only after the
 > receipt and the expected event are verified, and Person A's own service books it. Failures (node down, pending,
@@ -88,8 +88,9 @@ revocation, and in production a multisig plus a hardware/KMS signer (F-08, F-10)
 
 **How do you prevent double voting?**
 `nullifierUsed[roundId][nullifier]` can be set only once; a second `recordParticipation` reverts with
-`NullifierAlreadyUsed`. Django also has a uniqueness constraint per (round, proposal, participant). Shown live in the
-demo, step 4.
+`NullifierAlreadyUsed`. The nullifier is derived from the voter secret, the round ID and the proposal ID, so the rule
+is one support per citizen per proposal per round. Django also has a uniqueness constraint per (round, proposal,
+participant). Shown live in the demo, step 4.
 
 **How do you prevent paying twice?**
 On-chain: a tranche goes Registered → Approved → Released once; `settlementId` and the commitment can be used only once.

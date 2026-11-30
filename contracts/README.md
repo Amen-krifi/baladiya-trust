@@ -92,7 +92,7 @@ Renewal means issuing a **new** commitment. A commitment can never be re-issued 
 Budget cap per round, allocation cap per project, approved amount <= planned amount, no double release,
 no replay of a settlement id or commitment, suspended projects cannot be paid, closed rounds accept no projects,
 credentials expire and can be revoked permanently, credentials cannot be transferred or re-issued, participation
-requires an active credential of the same municipality inside the round window, a nullifier is used once per round,
+requires an active credential of the same municipality inside the round window, a nullifier is used once per round (one support per citizen per proposal per round),
 emergency pause, custom errors with the offending values. No external calls and no ETH/token custody, so there is
 no reentrancy surface. Only public IDs, amounts and commitments go on-chain: never names, emails, addresses,
 identity documents or GPS coordinates.
