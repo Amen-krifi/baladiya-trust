@@ -21,3 +21,5 @@ sqlparse==0.6.1
 strawberry-graphql==0.341.3
 strawberry-graphql-django==0.99.0
 tzdata==2026.6
+# Blockchain layer (Person C)
+web3==8.0.0

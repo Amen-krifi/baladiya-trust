@@ -131,4 +131,6 @@ Expected: `ONCHAIN EXECUTION COMPLETE & SUCCESSFUL.` and `contracts/deployments/
   role; round-specific nullifiers; 18 more tests (44 total).
 * Phase 4 (done): edge-case and invariant tests (54 tests + 4 invariants), 98.7 % line / 97.6 % branch coverage,
   Slither (0 high/medium), gas snapshot, `SECURITY.md`.
-* Next: Web3.py service (Phase 5), Django integration with Person A's models (Phase 6).
+* Phase 5 (done): Web3.py service in `blockchain/` (see `blockchain/README.md`), 31 Python tests against a real Anvil;
+  `web3_zk_client.py` now wraps the real service; template `TuniSovereignLedger.sol` replaced.
+* Next: Django integration with Person A's models (Phase 6).
