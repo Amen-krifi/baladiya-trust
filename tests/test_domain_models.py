@@ -5,6 +5,7 @@ from decimal import Decimal
 import uuid
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 import pytest
@@ -24,8 +25,10 @@ from apps.governance.models import ApprovalDecision, ApprovalRecord, ApprovalTar
 from apps.integrations.models import (
     AgentExecution,
     AgentExecutionStep,
+    AgentLoopExecution,
     ChainConfirmationStatus,
     OnChainReceipt,
+    OnChainZKReceipt,
     SettlementRecord,
     SettlementStatus,
 )
@@ -252,3 +255,87 @@ def test_work_project_milestone_tranche_inspection_anomaly_and_settlement_relati
     assert anomaly.inspection == inspection
     assert exec_obj.steps.count() == 1
     assert receipt.settlement == settlement
+
+
+@pytest.mark.django_db
+def test_sybil_round_anomaly_waste_category_model_aliases_and_approval_guard():
+    assert AgentLoopExecution is AgentExecution
+    assert OnChainZKReceipt is OnChainReceipt
+    assert "WASTE_COLLECTION" in ProposalCategory.values
+
+    muni = Municipality.objects.create(code="TN-BIZ-01", name="Bizerte", governorate="Bizerte")
+    citizen = User.objects.create_user(
+        username="cit_biz", password="pw", role=UserRole.COOP_MEMBER, municipality=muni
+    )
+    agent = User.objects.create_user(
+        username="agent_biz", password="pw", role=UserRole.AGENT_SERVICE
+    )
+    envelope = BudgetEnvelope.objects.create(
+        municipality=muni, fiscal_year=2026, total_amount_tnd=Decimal("50000.000")
+    )
+    now = timezone.now()
+    round_obj = FundingRound.objects.create(
+        municipality=muni,
+        budget_envelope=envelope,
+        title="Bizerte 2026",
+        matching_pool_tnd=Decimal("10000.000"),
+        budget_cap_tnd=Decimal("15000.000"),
+        status=FundingRoundStatus.OPEN,
+        starts_at=now - timedelta(days=1),
+        ends_at=now + timedelta(days=5),
+    )
+    waste_prop = Proposal.objects.create(
+        municipality=muni,
+        funding_round=round_obj,
+        submitter=citizen,
+        title="Collecte zibla fi hay el matir",
+        description="Waste collection bins",
+        category=ProposalCategory.WASTE_COLLECTION,
+    )
+    assert waste_prop.category == ProposalCategory.WASTE_COLLECTION
+
+    # Sybil vote anomaly during funding round (no WorkProject yet).
+    sybil = AnomalyEvent.objects.create(
+        event_id=uuid.uuid4(),
+        municipality=muni,
+        project=None,
+        funding_round=round_obj,
+        detector_name="SybilVoteGuard",
+        detector_version="v1",
+        anomaly_type="SYBIL_CLUSTER_VOTE",
+        score=Decimal("0.940000"),
+        severity=AnomalySeverity.HIGH,
+        explanation="Burst contributions from correlated accounts.",
+        detected_at=now,
+    )
+    assert sybil.project is None
+    assert sybil.funding_round == round_obj
+
+    # DB constraint forbids AnomalyEvent with both project=None and funding_round=None.
+    with pytest.raises(IntegrityError), transaction.atomic():
+        AnomalyEvent.objects.create(
+            event_id=uuid.uuid4(),
+            municipality=muni,
+            project=None,
+            funding_round=None,
+            detector_name="SybilVoteGuard",
+            detector_version="v1",
+            anomaly_type="ORPHAN",
+            score=Decimal("0.500000"),
+            severity=AnomalySeverity.LOW,
+            explanation="Invalid orphan anomaly.",
+            detected_at=now,
+        )
+
+    # ApprovalRecord model clean() blocks AGENT_SERVICE and COOP_MEMBER.
+    for non_approver in (agent, citizen):
+        rec = ApprovalRecord(
+            municipality=muni,
+            target_type=ApprovalTargetType.PROPOSAL,
+            target_id=waste_prop.id,
+            decision=ApprovalDecision.APPROVED,
+            approver=non_approver,
+            reason="Attempted non-human or citizen approval.",
+        )
+        with pytest.raises(ValidationError):
+            rec.full_clean()

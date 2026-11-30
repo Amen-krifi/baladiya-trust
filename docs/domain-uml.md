@@ -31,6 +31,7 @@ erDiagram
     FundingRound ||--o{ Proposal : includes
     FundingRound ||--o{ Contribution : collects
     FundingRound ||--o{ QFAllocationResult : computes
+    FundingRound ||--o{ AnomalyEvent : sybil_flagged_in
 
     ProposalCluster ||--o{ Proposal : groups
     Proposal ||--o{ Contribution : receives
@@ -82,8 +83,40 @@ erDiagram
 
 ## Canonical Quadratic Funding Semantics
 
-- `Contribution.contribution_type` explicitly distinguishes `MONETARY_TND` from `VERIFIED_SUPPORT_WEIGHT` so support signals are never silently treated as TND cash.
+- `Contribution.contribution_type` explicitly distinguishes `MONETARY_TND` from `VERIFIED_SUPPORT_WEIGHT`.
+- **Agreed cross-team QF rule (Person A + Person B):** Only `MONETARY_TND` contributions enter the monetary QF matching calculation (`qf_score`, `raw_matching_amount_tnd`, `allocated_matching_tnd`). `VERIFIED_SUPPORT_WEIGHT` signals are persisted and reported separately via `verified_support_count` and `total_support_weight`.
 - Canonical formula (`qf_standard_v1`, owned by Person B and traced by Person A):
   - QF Score = $(\sum \sqrt{c_i})^2$
   - Raw matching amount before pool normalization = $(\sum \sqrt{c_i})^2 - \sum c_i$
-- `QFAllocationResult` records `formula_version`, `calculation_inputs`, `eligible_contributor_count`, `direct_contributions_tnd`, `qf_score`, `raw_matching_amount_tnd`, and `allocated_matching_tnd`.
+- `QFAllocationResult` records `formula_version`, `calculation_inputs`, `eligible_contributor_count`, `verified_support_count`, `total_support_weight`, `direct_contributions_tnd`, `qf_score`, `raw_matching_amount_tnd`, and `allocated_matching_tnd`.
+
+## Starter Template Model Name Aliases
+- `StakeholderUser = User` (`apps/accounts/models.py`)
+- `AgentLoopExecution = AgentExecution` (`apps/integrations/models.py`)
+- `OnChainZKReceipt = OnChainReceipt` (`apps/integrations/models.py`)
+
+## End-to-End Cross-Module Sequence Diagram
+
+```mermaid
+sequenceDiagram
+    actor Citizen
+    participant API as Person A (Django REST / GraphQL)
+    participant Agent as Person B (LangGraph / FastMCP / ML)
+    participant Inspector as Person D (gRPC / Simulator)
+    actor Auditor as Regional Auditor
+    participant Web3 as Person C (Web3.py / Solidity Anvil)
+    participant UI as Person D (Dashboard / Channels)
+
+    Citizen->>API: POST /api/v1/proposals/ (Darja/French)
+    Citizen->>API: POST /api/v1/funding-rounds/{id}/contributions/ (idempotent)
+    Agent->>API: get_municipal_context + record_qf_allocations + record_anomaly
+    Auditor->>API: POST /api/v1/approvals/ (PROPOSAL -> APPROVED)
+    Inspector->>API: gRPC / record_inspection (Haversine distance + SHA-256)
+    Agent->>API: start_agent_execution + record_agent_step (WAITING_HUMAN)
+    Auditor->>API: POST /api/v1/inspections/{id}/review/ (ACCEPTED)
+    Auditor->>API: POST /api/v1/milestones/{id}/verify/ (VERIFIED)
+    Auditor->>API: POST /api/v1/approvals/ (TRANCHE -> APPROVED)
+    API->>Web3: request_settlement (SETTLEMENT_PENDING + idempotency_key)
+    Web3->>API: record_verified_chain_receipt (tx_status=1 + event -> SETTLEMENT_CONFIRMED)
+    API-->>UI: DomainEventDTO + GraphQL DataLoader query
+```

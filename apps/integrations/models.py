@@ -244,3 +244,8 @@ class OnChainReceipt(models.Model):
 
     def __str__(self) -> str:
         return f"Receipt({self.transaction_hash[:14]}..., {self.confirmation_status})"
+
+
+# Compatibility aliases matching the professor's starter template naming.
+AgentLoopExecution = AgentExecution
+OnChainZKReceipt = OnChainReceipt
