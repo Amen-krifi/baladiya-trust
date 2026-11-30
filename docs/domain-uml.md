@@ -94,3 +94,29 @@ erDiagram
 - `StakeholderUser = User` (`apps/accounts/models.py`)
 - `AgentLoopExecution = AgentExecution` (`apps/integrations/models.py`)
 - `OnChainZKReceipt = OnChainReceipt` (`apps/integrations/models.py`)
+
+## End-to-End Cross-Module Sequence Diagram
+
+```mermaid
+sequenceDiagram
+    actor Citizen
+    participant API as Person A (Django REST / GraphQL)
+    participant Agent as Person B (LangGraph / FastMCP / ML)
+    participant Inspector as Person D (gRPC / Simulator)
+    actor Auditor as Regional Auditor
+    participant Web3 as Person C (Web3.py / Solidity Anvil)
+    participant UI as Person D (Dashboard / Channels)
+
+    Citizen->>API: POST /api/v1/proposals/ (Darja/French)
+    Citizen->>API: POST /api/v1/funding-rounds/{id}/contributions/ (idempotent)
+    Agent->>API: get_municipal_context + record_qf_allocations + record_anomaly
+    Auditor->>API: POST /api/v1/approvals/ (PROPOSAL -> APPROVED)
+    Inspector->>API: gRPC / record_inspection (Haversine distance + SHA-256)
+    Agent->>API: start_agent_execution + record_agent_step (WAITING_HUMAN)
+    Auditor->>API: POST /api/v1/inspections/{id}/review/ (ACCEPTED)
+    Auditor->>API: POST /api/v1/milestones/{id}/verify/ (VERIFIED)
+    Auditor->>API: POST /api/v1/approvals/ (TRANCHE -> APPROVED)
+    API->>Web3: request_settlement (SETTLEMENT_PENDING + idempotency_key)
+    Web3->>API: record_verified_chain_receipt (tx_status=1 + event -> SETTLEMENT_CONFIRMED)
+    API-->>UI: DomainEventDTO + GraphQL DataLoader query
+```
