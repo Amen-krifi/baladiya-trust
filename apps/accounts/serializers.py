@@ -1,0 +1,150 @@
+"""Authentication, registration, JWT claim, and profile serializers."""
+
+from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password
+from rest_framework import serializers
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework_simplejwt.tokens import RefreshToken, TokenError
+
+from apps.accounts.models import UserRole
+from apps.governance.models import Municipality
+
+User = get_user_model()
+
+
+class SovereignTokenObtainPairSerializer(TokenObtainPairSerializer):
+    """
+    Custom SimpleJWT serializer aligned with the DS2 starter template.
+
+    Embeds official role, municipality_id, governorate, wallet_address, and
+    preferred_dialect claims in the issued JWT.
+    """
+
+    @classmethod
+    def get_token(cls, user):
+        token = super().get_token(user)
+        token["role"] = user.role
+        token["municipality_id"] = str(user.municipality_id) if user.municipality_id else None
+        token["governorate"] = user.governorate
+        token["wallet_address"] = user.wallet_address or ""
+        token["preferred_dialect"] = user.preferred_dialect
+        token["is_contractor"] = user.is_contractor
+        return token
+
+    def validate(self, attrs):
+        data = super().validate(attrs)
+        data["user"] = {
+            "id": str(self.user.id),
+            "username": self.user.username,
+            "role": self.user.role,
+            "municipality_id": (
+                str(self.user.municipality_id) if self.user.municipality_id else None
+            ),
+            "governorate": self.user.governorate,
+            "preferred_dialect": self.user.preferred_dialect,
+            "is_contractor": self.user.is_contractor,
+        }
+        return data
+
+
+class RegisterSerializer(serializers.ModelSerializer):
+    """
+    Public citizen registration serializer.
+
+    Privilege escalation guard: rejects any attempt to self-assign elevated roles
+    (REGIONAL_AUDITOR, NATIONAL_ADMIN, AGENT_SERVICE) or is_contractor / staff flags.
+    """
+
+    password = serializers.CharField(write_only=True, validators=[validate_password])
+    municipality_id = serializers.UUIDField(required=True, write_only=True)
+    role = serializers.CharField(required=False, default=UserRole.COOP_MEMBER)
+
+    class Meta:
+        model = User
+        fields = (
+            "id",
+            "username",
+            "email",
+            "password",
+            "first_name",
+            "last_name",
+            "role",
+            "municipality_id",
+            "governorate",
+            "wallet_address",
+            "preferred_dialect",
+        )
+        read_only_fields = ("id",)
+
+    def validate_role(self, value: str) -> str:
+        if value != UserRole.COOP_MEMBER:
+            raise serializers.ValidationError(
+                "Self-registration is restricted to COOP_MEMBER. Elevated roles must be "
+                "provisioned by a NATIONAL_ADMIN."
+            )
+        return value
+
+    def validate_municipality_id(self, value):
+        try:
+            municipality = Municipality.objects.get(id=value, is_active=True)
+        except Municipality.DoesNotExist as exc:
+            raise serializers.ValidationError("Active municipality not found.") from exc
+        return municipality
+
+    def create(self, validated_data):
+        municipality = validated_data.pop("municipality_id")
+        password = validated_data.pop("password")
+        validated_data["role"] = UserRole.COOP_MEMBER
+        validated_data["is_contractor"] = False
+        validated_data.setdefault("governorate", municipality.governorate)
+
+        user = User(municipality=municipality, **validated_data)
+        user.set_password(password)
+        user.save()
+        return user
+
+
+class UserProfileSerializer(serializers.ModelSerializer):
+    """Authenticated user self-profile serializer (role and municipality are read-only)."""
+
+    municipality_id = serializers.UUIDField(read_only=True)
+
+    class Meta:
+        model = User
+        fields = (
+            "id",
+            "username",
+            "email",
+            "first_name",
+            "last_name",
+            "role",
+            "municipality_id",
+            "governorate",
+            "wallet_address",
+            "preferred_dialect",
+            "is_contractor",
+            "date_joined",
+        )
+        read_only_fields = (
+            "id",
+            "username",
+            "role",
+            "municipality_id",
+            "governorate",
+            "is_contractor",
+            "date_joined",
+        )
+
+
+class LogoutSerializer(serializers.Serializer):
+    """Blacklist a SimpleJWT refresh token on logout."""
+
+    refresh = serializers.CharField(required=True)
+
+    def save(self, **kwargs):
+        token_str = self.validated_data["refresh"]
+        try:
+            token = RefreshToken(token_str)
+            token.blacklist()
+        except TokenError as exc:
+            raise serializers.ValidationError({"refresh": "Invalid or expired refresh token."}) from exc
