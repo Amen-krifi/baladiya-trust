@@ -16,6 +16,7 @@ import uuid
 from eth_abi import encode
 from eth_utils import keccak
 
+from blockchain.errors import ConfigurationError
 from blockchain.ids import hex_to_bytes32, uuid_to_bytes32
 
 CREDENTIAL_DOMAIN = "baladiya.credential.v1"
@@ -47,15 +48,33 @@ def participation_nullifier(secret: bytes, round_id: uuid.UUID | str, proposal_i
                          [VOTE_DOMAIN, secret, uuid_to_bytes32(round_id), uuid_to_bytes32(proposal_id)]))
 
 
-def evidence_root(evidence_sha256_hex: list[str]) -> bytes:
-    """Order-independent digest of the verified evidence set (SHA-256 hashes of inspection photos)."""
-    leaves = sorted(hex_to_bytes32(h) for h in evidence_sha256_hex)
-    return keccak(b"".join(leaves))
+def evidence_root(evidence_hashes: list[str]) -> bytes:
+    """Order-independent digest of the verified evidence set (Inspection.evidence_hash values).
+
+    Each entry is normalised to a 32-byte leaf: a 64-hex-character hash is used as is, any other string
+    (e.g. a shorter or differently formatted hash) is keccak-hashed, so every evidence format is accepted.
+    """
+    leaves = []
+    for h in evidence_hashes:
+        text = h.strip().lower()
+        text = text[2:] if text.startswith("0x") else text
+        try:
+            leaves.append(hex_to_bytes32(text))
+        except (ValueError, ConfigurationError):  # not a 32-byte hex hash
+            leaves.append(keccak(text=text))
+    return keccak(b"".join(sorted(leaves)))
 
 
-def settlement_commitment(tranche_id: uuid.UUID | str, settlement_id: bytes, evidence_sha256_hex: list[str],
+def project_commitment(project_id: uuid.UUID | str, contractor_name: str, scope_summary: str) -> bytes:
+    """Public-data commitment for registerProject: binds the on-chain project to its contract terms."""
+    return keccak(encode(["string", "bytes32", "bytes32", "bytes32"],
+                         ["baladiya.project.v1", uuid_to_bytes32(project_id), keccak(text=contractor_name.strip()),
+                          keccak(text=scope_summary.strip())]))
+
+
+def settlement_commitment(tranche_id: uuid.UUID | str, settlement_id: bytes, evidence_hashes: list[str],
                           salt: bytes) -> bytes:
     """Binds a tranche payment to the exact evidence set without publishing the evidence."""
     return keccak(encode(["string", "bytes32", "bytes32", "bytes32", "bytes32"],
                          [SETTLEMENT_DOMAIN, uuid_to_bytes32(tranche_id), settlement_id,
-                          evidence_root(evidence_sha256_hex), salt]))
+                          evidence_root(evidence_hashes), salt]))

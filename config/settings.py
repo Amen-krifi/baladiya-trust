@@ -63,6 +63,7 @@ INSTALLED_APPS = [
     "apps.budgeting",
     "apps.works",
     "apps.integrations",
+    "apps.chain",  # Person C: blockchain integration (no models)
 ]
 
 MIDDLEWARE = [

@@ -133,4 +133,6 @@ Expected: `ONCHAIN EXECUTION COMPLETE & SUCCESSFUL.` and `contracts/deployments/
   Slither (0 high/medium), gas snapshot, `SECURITY.md`.
 * Phase 5 (done): Web3.py service in `blockchain/` (see `blockchain/README.md`), 31 Python tests against a real Anvil;
   `web3_zk_client.py` now wraps the real service; template `TuniSovereignLedger.sol` replaced.
-* Next: Django integration with Person A's models (Phase 6).
+* Phase 6 (done): Django integration in `apps/chain/` on Person A's models (settlements, receipts, credentials,
+  participation, reconciliation, 4 management commands), 17 integration tests.
+* Next: documentation and defense preparation (Phase 7).
