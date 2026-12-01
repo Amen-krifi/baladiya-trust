@@ -394,6 +394,8 @@ class AnomalyEvent(models.Model):
     )
     project = models.ForeignKey(
         WorkProject,
+        null=True,
+        blank=True,
         on_delete=models.PROTECT,
         related_name="anomaly_events",
     )
@@ -455,6 +457,12 @@ class AnomalyEvent(models.Model):
             models.Index(
                 fields=["municipality", "severity", "review_status"],
                 name="idx_anom_muni_sev_rev",
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(project__isnull=False) | Q(funding_round__isnull=False),
+                name="chk_anomaly_project_or_round_required",
             ),
         ]
 

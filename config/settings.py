@@ -63,6 +63,10 @@ INSTALLED_APPS = [
     "apps.budgeting",
     "apps.works",
     "apps.integrations",
+    "apps.api",
+    "apps.graphql",
+    "apps.realtime",
+    "apps.chain",  # Person C: blockchain integration (no models)
 ]
 
 MIDDLEWARE = [
@@ -205,6 +209,7 @@ REST_FRAMEWORK = {
     ),
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 25,
+    "EXCEPTION_HANDLER": "apps.api.exceptions.custom_exception_handler",
 }
 
 SIMPLE_JWT = {

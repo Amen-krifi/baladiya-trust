@@ -36,6 +36,7 @@ class ProposalCategory(models.TextChoices):
     ROADS = "ROADS", "Roads & Pavements"
     LIGHTING = "LIGHTING", "Street Lighting"
     WATER_SANITATION = "WATER_SANITATION", "Water & Sanitation"
+    WASTE_COLLECTION = "WASTE_COLLECTION", "Waste Collection & Sanitation"
     GREEN_SPACES = "GREEN_SPACES", "Green Spaces & Parks"
     PUBLIC_BUILDINGS = "PUBLIC_BUILDINGS", "Public Buildings"
     OTHER = "OTHER", "Other Municipal Works"
@@ -435,6 +436,10 @@ class QFAllocationResult(models.Model):
     )
     formula_version = models.CharField(max_length=64, default="qf_standard_v1")
     eligible_contributor_count = models.PositiveIntegerField(default=0)
+    verified_support_count = models.PositiveIntegerField(default=0)
+    total_support_weight = models.DecimalField(
+        max_digits=14, decimal_places=4, default=Decimal("0.0000")
+    )
     direct_contributions_tnd = models.DecimalField(
         max_digits=14, decimal_places=3, default=Decimal("0.000")
     )

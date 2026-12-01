@@ -10,13 +10,20 @@ import os
 from channels.auth import AuthMiddlewareStack
 from channels.routing import ProtocolTypeRouter, URLRouter
 from django.core.asgi import get_asgi_application
+from django.urls import path
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 
 django_asgi_app = get_asgi_application()
 
-# WebSocket routes will be populated as realtime contracts are added.
-websocket_urlpatterns: list = []
+from apps.realtime.consumers import MunicipalEventsConsumer  # noqa: E402
+
+websocket_urlpatterns: list = [
+    path(
+        "ws/municipalities/<uuid:municipality_id>/events/",
+        MunicipalEventsConsumer.as_asgi(),
+    ),
+]
 
 application = ProtocolTypeRouter(
     {

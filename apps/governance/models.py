@@ -3,6 +3,7 @@
 import uuid
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
 
@@ -154,6 +155,19 @@ class ApprovalRecord(models.Model):
                 name="idx_approval_target",
             ),
         ]
+
+    def clean(self) -> None:
+        if self.approver_id and getattr(self.approver, "role", None) in (
+            "AGENT_SERVICE",
+            "COOP_MEMBER",
+        ):
+            raise ValidationError(
+                {
+                    "approver": (
+                        f"Role {self.approver.role} cannot issue human ApprovalRecord decisions."
+                    )
+                }
+            )
 
     def __str__(self) -> str:
         return f"{self.target_type}:{self.target_id} -> {self.decision}"

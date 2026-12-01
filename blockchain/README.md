@@ -93,13 +93,68 @@ Status mapping for Person A's models:
 Calling `release_tranche` twice with the **same** idempotency key is safe: the second call returns the original
 confirmed result (`idempotent_replay=True`) instead of paying twice.
 
-## 5. Tests
+## 5. Django integration (`apps/chain/`, Phase 6)
+
+`apps.chain` has **no models**. It works on Person A's models through `apps/chain/services.py`:
+
+| Service | Uses / updates (Person A's models) | Called by |
+|---|---|---|
+| `create_settlement_request(tranche, approval, actor)` | extra checks + evidence commitment, then **Person A's `request_settlement`** creates the `SettlementRecord` (PENDING) and sets `Tranche.payment_status = SETTLEMENT_PENDING` | A: tranche approval endpoint; B: agent after the human gate |
+| `execute_settlement(settlement)` | anchors round/project/tranche if needed, `approveTranche` (treasury), `releaseTranche` (agent); every receipt goes through **Person A's `record_verified_chain_receipt`** (`OnChainReceipt`, settlement, tranche, `BudgetEnvelope.disbursed_amount_tnd`, audit, real-time event) | `manage.py chain_settle`, A, B |
+| `reconcile_settlement` / `reconcile_all()` | re-checks PENDING receipts, retries CHAIN_UNAVAILABLE | `manage.py chain_reconcile` (cron / Celery beat) |
+| `verify_settlement_record(settlement)` | recomputes the commitment from the recorded evidence, compares with the chain | auditors, D's verifier page |
+| `issue_residency_credential(user, municipality, issuer, verifier_reference)` / `revoke_residency_credential(...)` | creates / revokes `ResidencyCredentialRef` (+ on-chain credential) | A: residency verification flow |
+| `verify_residency(user, municipality)` → `{"eligible", "reason", ...}` | DB record **and** on-chain status | **B: `ZKSoulboundResidencyVoterSkill`** |
+| `record_contribution_participation(contribution)` | sets `Contribution.nullifier_hash`, `eligibility_status` ELIGIBLE / INELIGIBLE | A: when a contribution is submitted |
+| `anchor_funding_round` / `anchor_work_project` / `anchor_tranche` | none (on-chain registration, idempotent) | `manage.py chain_anchor_round <round_uuid>` |
+| `project_settlement_history(project)` | joins on-chain releases with `SettlementRecord` | D: dashboard |
+
+**Rules enforced before anything is sent** (`IntegrationError`, nothing on-chain):
+* the `ApprovalRecord` targets this tranche, is `APPROVED`, and its approver is `REGIONAL_AUDITOR` or `NATIONAL_ADMIN`
+  (never `AGENT_SERVICE`, never a citizen, never the project's `contractor_user`);
+* `Tranche.approval_status == APPROVED` and `0 < approved_amount_tnd <= amount_tnd`;
+* at least one inspection of the milestone is `ACCEPTED` **and** `within_worksite_radius`;
+* credentials: issuer is `NATIONAL_ADMIN`, holder is `COOP_MEMBER`, one active credential per (citizen, municipality),
+  and a `verifier_reference` to the off-chain residency check is required.
+
+**Single source of truth:** settlement creation and receipt booking use Person A's services
+(`apps.integrations.services.request_settlement` / `record_verified_chain_receipt`) with the `AGENT_SERVICE`
+account `chain-service` (`CHAIN_SERVICE_USERNAME`). Only outcomes **without** a transaction (refused during simulation,
+chain unreachable) are recorded directly by `apps.chain`, because there is no receipt to book.
+
+If a payment is confirmed on-chain but Person A's service refuses to book it (e.g. the budget envelope allocation is
+too small), the transaction hash is kept as a PENDING receipt, a `CHAIN_INCONSISTENCY` audit event is raised, and
+`chain_reconcile` books it once the allocation is fixed (tested).
+
+Every outcome is written to `governance.AuditEvent` (`SETTLEMENT_EVIDENCE_COMMITTED`, `RECEIPT_CONFIRMED`,
+`CHAIN_SETTLEMENT_CONFIRMED`, `CHAIN_SETTLEMENT_REFUSED`, `CHAIN_UNAVAILABLE`, `DUPLICATE_PARTICIPATION`,
+`CHAIN_INCONSISTENCY`...). Salts are never stored: they are recomputed as `HMAC(BALADIYA_VOTER_PEPPER, idempotency
+key / record id)`. `BALADIYA_VOTER_PEPPER` is the same secret Person B's `ZKSoulboundResidencyVoterSkill` uses, so both
+sides compute identical voter secrets and nullifiers. It must be set (>= 16 chars) unless `DEBUG=True`, where a
+`SECRET_KEY`-derived value is used for local demos only. The old name `LEDGER_COMMITMENT_PEPPER` is still accepted.
+
+Commands (from the repository root, with Anvil running and the contract deployed):
+
+```powershell
+python manage.py chain_status
+python manage.py chain_anchor_round <funding_round_uuid>
+python manage.py chain_settle --pending
+python manage.py chain_reconcile --verify-confirmed
+```
+
+`python manage.py chain_demo` runs the whole story on a fresh demo municipality (local Anvil + `DEBUG` only); see
+`docs/blockchain-demo.md`.
+
+## 6. Tests
 
 ```powershell
 .venv\Scripts\python -m pytest tests/blockchain -v
 ```
 
-31 tests start a real Anvil node (Foundry must be installed) and deploy a fresh contract per test:
+`test_web3_service.py` + `test_commitments.py` (31 tests) and `test_django_integration.py` (22 tests, Person A's
+real models and services: full settlement incl. budget envelope booking, idempotency, paid-but-not-bookable recovery, AI/citizen/contractor approval refused, missing evidence, contract refusal,
+chain unavailable → reconciled, pending → reconciled, credentials, participation, no personal data on-chain,
+management commands, shared pepper with Person B, demo command). They start a real Anvil node (Foundry must be installed) and deploy a fresh contract per test:
 connection checks (wrong chain, missing contract, bad/missing/stale ABI, unreachable node), recovery from temporary
 network failures, full settlement with event decoding, decoded reverts (nothing sent), unauthorized calls,
 key without role, signing with a private key, idempotent duplicate requests, pending → confirmed, reverted and

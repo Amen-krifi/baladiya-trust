@@ -1,0 +1,663 @@
+"""DRF ViewSets and workflow endpoints for REST API v1."""
+
+from rest_framework import exceptions, permissions, status, viewsets
+from rest_framework.decorators import action
+from rest_framework.response import Response
+
+from apps.accounts.models import UserRole
+from apps.accounts.permissions import (
+    IsAgentService,
+    IsAssignedContractorOrAuditor,
+    IsHumanApprover,
+    IsNationalAdmin,
+    IsRegionalAuditor,
+    scope_queryset_to_municipality,
+    user_can_access_municipality,
+)
+from apps.api.filters import (
+    AnomalyEventFilter,
+    FundingRoundFilter,
+    InspectionFilter,
+    ProposalFilter,
+    WorkProjectFilter,
+)
+from apps.api.serializers import (
+    AgentExecutionSerializer,
+    AnomalyEventSerializer,
+    AnomalyReviewSerializer,
+    ApprovalCreateSerializer,
+    ApprovalRecordSerializer,
+    BudgetEnvelopeSerializer,
+    BudgetReserveSerializer,
+    ContributionCreateSerializer,
+    ContributionSerializer,
+    FundingRoundSerializer,
+    InspectionCreateSerializer,
+    InspectionReviewSerializer,
+    InspectionSerializer,
+    MilestoneProgressSerializer,
+    MilestoneSerializer,
+    MilestoneVerifySerializer,
+    MunicipalitySerializer,
+    ProposalSerializer,
+    QFAllocationBatchInputSerializer,
+    QFAllocationResultSerializer,
+    SettlementRecordSerializer,
+    WorkProjectSerializer,
+)
+from apps.api.services import (
+    ingest_inspection_packet,
+    record_human_approval,
+    record_idempotent_contribution,
+)
+from apps.budgeting.services import (
+    QFProposalAllocationInput,
+    record_qf_allocations,
+    reserve_budget_for_round,
+)
+from apps.budgeting.models import (
+    BudgetEnvelope,
+    Contribution,
+    FundingRound,
+    Proposal,
+    ProposalStatus,
+)
+from apps.governance.models import ApprovalRecord, AuditEvent, Municipality
+from apps.integrations.contracts import (
+    AgentStepInput,
+    ChainReceiptInput,
+    CompleteAgentExecutionInput,
+    SettlementRequestInput,
+    StartAgentExecutionInput,
+)
+from apps.integrations.models import AgentExecution, SettlementRecord
+from apps.integrations.services import (
+    complete_agent_execution,
+    get_municipal_context,
+    record_agent_step,
+    record_verified_chain_receipt,
+    request_settlement,
+    start_agent_execution,
+)
+from apps.works.evidence import (
+    review_inspection_record,
+    validate_and_store_evidence_upload,
+    verify_milestone_completion,
+)
+from apps.works.models import (
+    AnomalyEvent,
+    ContractorAssignment,
+    Inspection,
+    InspectionSource,
+    Milestone,
+    MilestoneStatus,
+    WorkProject,
+)
+
+
+class MunicipalityViewSet(viewsets.ModelViewSet):
+    """GET/POST/PATCH /api/v1/municipalities/."""
+
+    serializer_class = MunicipalitySerializer
+
+    def get_permissions(self):
+        if self.action in ("create", "update", "partial_update", "destroy"):
+            return [IsNationalAdmin()]
+        return [permissions.IsAuthenticated()]
+
+    def get_queryset(self):
+        user = self.request.user
+        qs = Municipality.objects.all()
+        if user.role in (UserRole.NATIONAL_ADMIN, UserRole.AGENT_SERVICE):
+            return qs
+        if user.municipality_id is None:
+            return qs.none()
+        return qs.filter(id=user.municipality_id)
+
+    @action(
+        detail=True,
+        methods=["get"],
+        url_path="context",
+        permission_classes=[permissions.IsAuthenticated],
+    )
+    def context(self, request, pk=None):
+        muni = self.get_object()
+        dto = get_municipal_context(muni.id, request.user)
+        return Response(dto.model_dump(mode="json"), status=status.HTTP_200_OK)
+
+
+class BudgetEnvelopeViewSet(viewsets.ModelViewSet):
+    """GET/POST /api/v1/budgets/ (writes restricted to NATIONAL_ADMIN)."""
+
+    serializer_class = BudgetEnvelopeSerializer
+
+    def get_permissions(self):
+        if self.action in ("create", "update", "partial_update", "destroy"):
+            return [IsNationalAdmin()]
+        return [permissions.IsAuthenticated()]
+
+    def get_queryset(self):
+        return scope_queryset_to_municipality(
+            BudgetEnvelope.objects.select_related("municipality"),
+            self.request.user,
+        )
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="reserve",
+        permission_classes=[IsNationalAdmin],
+    )
+    def reserve(self, request, pk=None):
+        envelope = self.get_object()
+        serializer = BudgetReserveSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        updated = reserve_budget_for_round(
+            envelope_id=envelope.id,
+            amount_tnd=serializer.validated_data["amount_tnd"],
+            actor=request.user,
+            reason=serializer.validated_data["reason"],
+        )
+        return Response(BudgetEnvelopeSerializer(updated).data, status=status.HTTP_200_OK)
+
+
+class FundingRoundViewSet(viewsets.ModelViewSet):
+    """GET/POST /api/v1/funding-rounds/ and POST /api/v1/funding-rounds/{id}/contributions/."""
+
+    serializer_class = FundingRoundSerializer
+    filterset_class = FundingRoundFilter
+    search_fields = ("title",)
+
+    def get_permissions(self):
+        if self.action in ("create", "update", "partial_update", "destroy"):
+            return [IsNationalAdmin()]
+        return [permissions.IsAuthenticated()]
+
+    def get_queryset(self):
+        user = self.request.user
+        qs = FundingRound.objects.select_related("municipality", "budget_envelope").prefetch_related(
+            "qf_allocations"
+        )
+        if user.role in (UserRole.NATIONAL_ADMIN, UserRole.AGENT_SERVICE):
+            return qs
+        return scope_queryset_to_municipality(qs, user)
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="contributions",
+        permission_classes=[permissions.IsAuthenticated],
+    )
+    def contributions(self, request, pk=None):
+        funding_round = self.get_object()
+        serializer = ContributionCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        contribution, created = record_idempotent_contribution(
+            funding_round_id=funding_round.id,
+            proposal_id=data["proposal_id"],
+            actor=request.user,
+            idempotency_key=data["idempotency_key"],
+            contribution_type=data["contribution_type"],
+            amount_tnd=data["amount_tnd"],
+            support_weight=data["support_weight"],
+            credential_ref_id=data.get("credential_ref_id"),
+            nullifier_hash=data.get("nullifier_hash", ""),
+        )
+        return Response(
+            ContributionSerializer(contribution).data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="qf-allocations",
+        permission_classes=[(IsRegionalAuditor | IsAgentService)],
+    )
+    def qf_allocations(self, request, pk=None):
+        funding_round = self.get_object()
+        serializer = QFAllocationBatchInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        items = [
+            QFProposalAllocationInput(
+                proposal_id=item["proposal_id"],
+                qf_score=item["qf_score"],
+                raw_matching_amount_tnd=item["raw_matching_amount_tnd"],
+                allocated_matching_tnd=item["allocated_matching_tnd"],
+            )
+            for item in data["allocations"]
+        ]
+        results = record_qf_allocations(
+            funding_round_id=funding_round.id,
+            formula_version=data["formula_version"],
+            allocations=items,
+            actor=request.user,
+            agent_execution_id=data.get("agent_execution_id"),
+        )
+        return Response(
+            QFAllocationResultSerializer(results, many=True).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class ContributionViewSet(viewsets.ReadOnlyModelViewSet):
+    """GET /api/v1/contributions/ (scoped to municipality; citizens see own unless auditor/admin)."""
+
+    serializer_class = ContributionSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        user = self.request.user
+        qs = scope_queryset_to_municipality(
+            Contribution.objects.select_related("funding_round", "proposal"),
+            user,
+            municipality_field="funding_round__municipality_id",
+        )
+        if user.role == UserRole.COOP_MEMBER:
+            return qs.filter(participant=user)
+        return qs
+
+
+class ProposalViewSet(viewsets.ModelViewSet):
+    """GET/POST/PATCH/DELETE /api/v1/proposals/ with owner, status, and municipality guards."""
+
+    serializer_class = ProposalSerializer
+    filterset_class = ProposalFilter
+    search_fields = ("title", "description", "worksite_label")
+    ordering_fields = ("created_at", "estimated_cost_tnd", "status")
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        return scope_queryset_to_municipality(
+            Proposal.objects.select_related("municipality", "funding_round", "cluster", "submitter"),
+            self.request.user,
+        )
+
+    def perform_create(self, serializer):
+        user = self.request.user
+        if user.role == UserRole.NATIONAL_ADMIN:
+            raw_muni = self.request.data.get("municipality")
+            if not raw_muni:
+                raise exceptions.ValidationError(
+                    {"municipality": "NATIONAL_ADMIN must specify municipality."}
+                )
+            municipality = Municipality.objects.filter(id=raw_muni, is_active=True).first()
+            if municipality is None:
+                raise exceptions.ValidationError({"municipality": "Active municipality not found."})
+        else:
+            if user.municipality is None:
+                raise exceptions.PermissionDenied("User is not assigned to any municipality.")
+            # Never trust client-supplied municipality_id for scoped users.
+            municipality = user.municipality
+
+        funding_round = serializer.validated_data.get("funding_round")
+        if funding_round and funding_round.municipality_id != municipality.id:
+            raise exceptions.ValidationError(
+                {"funding_round": "Funding round belongs to a different municipality."}
+            )
+
+        serializer.save(
+            municipality=municipality,
+            submitter=user,
+            status=ProposalStatus.SUBMITTED,
+        )
+
+    def _check_owner_and_editable_status(self, instance: Proposal) -> None:
+        user = self.request.user
+        if user.role == UserRole.NATIONAL_ADMIN:
+            return
+        if instance.submitter_id != user.id:
+            raise exceptions.PermissionDenied("Only the proposal submitter may modify it.")
+        if instance.status not in (ProposalStatus.DRAFT, ProposalStatus.SUBMITTED):
+            raise exceptions.PermissionDenied(
+                f"Proposals in status {instance.status} can no longer be edited or deleted."
+            )
+
+    def perform_update(self, serializer):
+        self._check_owner_and_editable_status(self.get_object())
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        self._check_owner_and_editable_status(instance)
+        instance.delete()
+
+
+class WorkProjectViewSet(viewsets.ModelViewSet):
+    """GET /api/v1/projects/ (scoped read; creation/updates limited to NATIONAL_ADMIN)."""
+
+    serializer_class = WorkProjectSerializer
+    filterset_class = WorkProjectFilter
+    search_fields = ("title", "contractor_name")
+
+    def get_permissions(self):
+        if self.action in ("create", "update", "partial_update", "destroy"):
+            return [IsNationalAdmin()]
+        return [permissions.IsAuthenticated()]
+
+    def get_queryset(self):
+        return scope_queryset_to_municipality(
+            WorkProject.objects.select_related("municipality", "proposal", "budget_envelope")
+            .prefetch_related("milestones__tranche"),
+            self.request.user,
+        )
+
+
+class MilestoneViewSet(viewsets.ReadOnlyModelViewSet):
+    """GET /api/v1/milestones/ and POST /api/v1/milestones/{id}/submit-progress/."""
+
+    serializer_class = MilestoneSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        return scope_queryset_to_municipality(
+            Milestone.objects.select_related("project", "project__municipality", "tranche"),
+            self.request.user,
+            municipality_field="project__municipality_id",
+        )
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="submit-progress",
+        permission_classes=[IsAssignedContractorOrAuditor],
+    )
+    def submit_progress(self, request, pk=None):
+        milestone = self.get_object()
+        self.check_object_permissions(request, milestone)
+        serializer = MilestoneProgressSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        pct = serializer.validated_data["completion_percentage"]
+
+        milestone.completion_percentage = pct
+        milestone.status = MilestoneStatus.EVIDENCE_SUBMITTED
+        milestone.save(update_fields=["completion_percentage", "status", "updated_at"])
+        return Response(MilestoneSerializer(milestone).data, status=status.HTTP_200_OK)
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="verify",
+        permission_classes=[IsHumanApprover],
+    )
+    def verify(self, request, pk=None):
+        milestone = self.get_object()
+        self.check_object_permissions(request, milestone)
+        serializer = MilestoneVerifySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        updated = verify_milestone_completion(
+            milestone_id=milestone.id,
+            decision_status=serializer.validated_data["status"],
+            actor=request.user,
+            reason=serializer.validated_data["reason"],
+        )
+        return Response(MilestoneSerializer(updated).data, status=status.HTTP_200_OK)
+
+
+class InspectionViewSet(viewsets.ModelViewSet):
+    """GET/POST /api/v1/inspections/ using the same validation/persistence service as gRPC."""
+
+    http_method_names = ["get", "post", "head", "options"]
+    filterset_class = InspectionFilter
+
+    def get_serializer_class(self):
+        if self.action == "create":
+            return InspectionCreateSerializer
+        return InspectionSerializer
+
+    def get_queryset(self):
+        return scope_queryset_to_municipality(
+            Inspection.objects.select_related("municipality", "project", "milestone"),
+            self.request.user,
+        )
+
+    def create(self, request, *args, **kwargs):
+        user = request.user
+        serializer = InspectionCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        project_id = data["project_id"]
+        allowed = user.role in (
+            UserRole.REGIONAL_AUDITOR,
+            UserRole.NATIONAL_ADMIN,
+            UserRole.AGENT_SERVICE,
+        )
+        if not allowed and user.is_contractor:
+            allowed = ContractorAssignment.objects.filter(
+                project_id=project_id,
+                user=user,
+                can_submit_inspections=True,
+                is_active=True,
+            ).exists()
+        if not allowed:
+            raise exceptions.PermissionDenied(
+                "Only authorized inspectors, auditors, or service accounts may submit inspections."
+            )
+
+        inspection, created = ingest_inspection_packet(
+            event_id=data["event_id"],
+            project_id=project_id,
+            milestone_id=data["milestone_id"],
+            captured_at=data["captured_at"],
+            latitude=data["latitude"],
+            longitude=data["longitude"],
+            gps_accuracy_m=data.get("gps_accuracy_m"),
+            progress_percentage=data["progress_percentage"],
+            evidence_ref=data["evidence_ref"],
+            evidence_hash=data["evidence_hash"],
+            source=data.get("source", InspectionSource.REST),
+            actor=user,
+        )
+        return Response(
+            InspectionSerializer(inspection).data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+    @action(
+        detail=False,
+        methods=["post"],
+        url_path="upload-evidence",
+        permission_classes=[permissions.IsAuthenticated],
+    )
+    def upload_evidence(self, request):
+        user = request.user
+        if user.role == UserRole.COOP_MEMBER and not user.is_contractor:
+            raise exceptions.PermissionDenied(
+                "Only contractors, auditors, admins, or service accounts may upload inspection evidence."
+            )
+        result = validate_and_store_evidence_upload(request.FILES.get("file"), actor=user)
+        return Response(result, status=status.HTTP_201_CREATED)
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="review",
+        permission_classes=[IsRegionalAuditor],
+    )
+    def review(self, request, pk=None):
+        inspection = self.get_object()
+        self.check_object_permissions(request, inspection)
+        serializer = InspectionReviewSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        updated = review_inspection_record(
+            inspection_id=inspection.id,
+            review_status=serializer.validated_data["review_status"],
+            actor=request.user,
+            reason=serializer.validated_data["reason"],
+        )
+        return Response(InspectionSerializer(updated).data, status=status.HTTP_200_OK)
+
+
+class AnomalyEventViewSet(viewsets.ModelViewSet):
+    """GET/POST /api/v1/anomalies/ and POST /api/v1/anomalies/{id}/review/."""
+
+    http_method_names = ["get", "post", "head", "options"]
+    serializer_class = AnomalyEventSerializer
+    filterset_class = AnomalyEventFilter
+
+    def get_permissions(self):
+        if self.action == "review":
+            return [IsRegionalAuditor()]
+        if self.action == "create":
+            return [(IsRegionalAuditor | IsAgentService)()]
+        return [(IsRegionalAuditor | IsAgentService)()]
+
+    def get_queryset(self):
+        user = self.request.user
+        qs = AnomalyEvent.objects.select_related("municipality", "project", "milestone")
+        if user.role in (UserRole.NATIONAL_ADMIN, UserRole.AGENT_SERVICE):
+            return qs
+        return scope_queryset_to_municipality(qs, user)
+
+    def perform_create(self, serializer):
+        project = serializer.validated_data.get("project")
+        funding_round = serializer.validated_data.get("funding_round")
+        municipality = project.municipality if project is not None else funding_round.municipality
+
+        user = self.request.user
+        if user.role != UserRole.AGENT_SERVICE and not user_can_access_municipality(
+            user, municipality.id
+        ):
+            raise exceptions.PermissionDenied("Cross-municipality anomaly write forbidden.")
+        serializer.save(municipality=municipality)
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="review",
+        permission_classes=[IsRegionalAuditor],
+    )
+    def review(self, request, pk=None):
+        anomaly = self.get_object()
+        self.check_object_permissions(request, anomaly)
+        serializer = AnomalyReviewSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        before = {"review_status": anomaly.review_status}
+        anomaly.review_status = serializer.validated_data["review_status"]
+        anomaly.reviewed_by = request.user
+        anomaly.save(update_fields=["review_status", "reviewed_by", "updated_at"])
+
+        AuditEvent.objects.create(
+            municipality=anomaly.municipality,
+            actor=request.user,
+            actor_role=request.user.role,
+            action="ANOMALY_REVIEWED",
+            target_type="ANOMALY",
+            target_id=str(anomaly.id),
+            before_state=before,
+            after_state={"review_status": anomaly.review_status},
+        )
+        return Response(AnomalyEventSerializer(anomaly).data, status=status.HTTP_200_OK)
+
+
+class AgentExecutionViewSet(viewsets.ReadOnlyModelViewSet):
+    """GET/POST /api/v1/agent-executions/ and step/completion service actions."""
+
+    serializer_class = AgentExecutionSerializer
+    permission_classes = [(IsRegionalAuditor | IsAgentService)]
+
+    def get_queryset(self):
+        user = self.request.user
+        qs = AgentExecution.objects.select_related("municipality").prefetch_related("steps")
+        if user.role in (UserRole.NATIONAL_ADMIN, UserRole.AGENT_SERVICE):
+            return qs
+        return scope_queryset_to_municipality(qs, user)
+
+    def create(self, request, *args, **kwargs):
+        dto = start_agent_execution(StartAgentExecutionInput(**request.data), request.user)
+        return Response(dto.model_dump(mode="json"), status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path="steps")
+    def steps(self, request, pk=None):
+        execution = self.get_object()
+        payload = {**request.data, "agent_execution_id": execution.id}
+        dto = record_agent_step(AgentStepInput(**payload), request.user)
+        return Response(dto.model_dump(mode="json"), status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path="complete")
+    def complete(self, request, pk=None):
+        execution = self.get_object()
+        payload = {**request.data, "agent_execution_id": execution.id}
+        dto = complete_agent_execution(CompleteAgentExecutionInput(**payload), request.user)
+        return Response(dto.model_dump(mode="json"), status=status.HTTP_200_OK)
+
+
+class ApprovalRecordViewSet(viewsets.ModelViewSet):
+    """GET/POST /api/v1/approvals/ — Explicit human approval gate."""
+
+    http_method_names = ["get", "post", "head", "options"]
+
+    def get_permissions(self):
+        if self.action == "create":
+            return [IsHumanApprover()]
+        return [IsRegionalAuditor()]
+
+    def get_serializer_class(self):
+        if self.action == "create":
+            return ApprovalCreateSerializer
+        return ApprovalRecordSerializer
+
+    def get_queryset(self):
+        return scope_queryset_to_municipality(
+            ApprovalRecord.objects.select_related("municipality", "approver"),
+            self.request.user,
+        )
+
+    def create(self, request, *args, **kwargs):
+        serializer = ApprovalCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        approval = record_human_approval(
+            actor=request.user,
+            target_type=data["target_type"],
+            target_id=data["target_id"],
+            decision=data["decision"],
+            reason=data["reason"],
+            approved_amount_tnd=data.get("approved_amount_tnd"),
+            agent_execution_id=data.get("agent_execution_id"),
+        )
+        return Response(ApprovalRecordSerializer(approval).data, status=status.HTTP_201_CREATED)
+
+
+class SettlementRecordViewSet(viewsets.ReadOnlyModelViewSet):
+    """GET /api/v1/settlements/, POST /request/, and POST /{id}/receipt/."""
+
+    serializer_class = SettlementRecordSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        user = self.request.user
+        qs = SettlementRecord.objects.select_related(
+            "municipality", "project", "milestone", "tranche", "receipt"
+        )
+        if user.role in (UserRole.NATIONAL_ADMIN, UserRole.AGENT_SERVICE):
+            return qs
+        return scope_queryset_to_municipality(qs, user)
+
+    @action(
+        detail=False,
+        methods=["post"],
+        url_path="request",
+        permission_classes=[(IsRegionalAuditor | IsAgentService)],
+    )
+    def request_settlement_action(self, request):
+        dto = request_settlement(SettlementRequestInput(**request.data), request.user)
+        return Response(dto.model_dump(mode="json"), status=status.HTTP_201_CREATED)
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="receipt",
+        permission_classes=[(IsRegionalAuditor | IsAgentService)],
+    )
+    def record_receipt(self, request, pk=None):
+        settlement = self.get_object()
+        payload = {**request.data, "settlement_id": settlement.id}
+        dto = record_verified_chain_receipt(ChainReceiptInput(**payload), request.user)
+        return Response(dto.model_dump(mode="json"), status=status.HTTP_200_OK)
