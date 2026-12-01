@@ -3,7 +3,7 @@
 The MCP server never talks to the database directly: it asks a "repository".
   - DemoTreasuryRepository   : realistic in-memory data for Sbeitla (Kasserine), used for
                                tests and for the MCP Inspector, works without PostgreSQL.
-  - DjangoTreasuryRepository : reads Person A's models with the Django ORM (added in Step H).
+  - DjangoTreasuryRepository : reads Person A's models with the Django ORM (mcp_server/django_repository.py).
 
 Choose with the environment variable BALADIYA_MCP_DATA = "demo" (default) or "django".
 Every method returns plain dicts whose keys follow Person A's model field names.
@@ -181,5 +181,6 @@ def get_repository() -> TreasuryRepository:
     if source == "demo":
         return DemoTreasuryRepository()
     if source == "django":
-        raise NotImplementedError("The Django repository is added in Step H (integration with Person A's models).")
+        from mcp_server.django_repository import DjangoTreasuryRepository  # imported only when needed
+        return DjangoTreasuryRepository()
     raise ValueError(f"Unknown BALADIYA_MCP_DATA value: {source!r} (use 'demo' or 'django')")
