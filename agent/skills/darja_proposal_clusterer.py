@@ -9,7 +9,7 @@ letters ("Arabizi": nheb dhaw fil 7ouma) or French. This skill:
   3. finds the TOPIC (LIGHTING, ROAD, WATER, WASTE, SCHOOL, GREEN, HEALTH, OTHER)
      with a multilingual keyword lexicon, and a confidence score, then converts it
      to Person A's ProposalCategory (LIGHTING, ROADS, WATER_SANITATION, GREEN_SPACES,
-     PUBLIC_BUILDINGS, OTHER)
+     PUBLIC_BUILDINGS, WASTE_COLLECTION, OTHER)
   4. extracts quantities ("30 lampadaires", "20 عمود", "500 m")
   5. groups proposals of the SAME municipality and SAME topic into one cluster
   6. flags near-duplicate texts (character TF-IDF + cosine similarity >= 0.85),
@@ -70,7 +70,7 @@ CATEGORY_ORDER = list(LEXICON)  # tie-break order
 MODEL_VERSION = "darja-lexicon-v1"
 
 # fine-grained topic -> Person A's ProposalCategory
-# WASTE has no category in Person A's model yet: it goes to OTHER until WASTE_COLLECTION is added.
+# WASTE maps to Person A's WASTE_COLLECTION category (added in main).
 TOPIC_TO_CATEGORY = {
     "LIGHTING": "LIGHTING",
     "ROAD": "ROADS",
@@ -78,7 +78,7 @@ TOPIC_TO_CATEGORY = {
     "GREEN": "GREEN_SPACES",
     "SCHOOL": "PUBLIC_BUILDINGS",
     "HEALTH": "PUBLIC_BUILDINGS",
-    "WASTE": "OTHER",
+    "WASTE": "WASTE_COLLECTION",
     "OTHER": "OTHER",
 }
 TOPIC_LABEL = {"LIGHTING": "Street lighting", "ROAD": "Roads & pavements", "WATER": "Water & sanitation",

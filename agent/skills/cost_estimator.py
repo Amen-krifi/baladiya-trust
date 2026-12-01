@@ -33,7 +33,8 @@ UNIT_COSTS = {
 
 # Person A's ProposalCategory values are also accepted
 CATEGORY_TO_TOPIC = {"ROADS": "ROAD", "WATER_SANITATION": "WATER", "GREEN_SPACES": "GREEN",
-                     "PUBLIC_BUILDINGS": "SCHOOL", "LIGHTING": "LIGHTING", "OTHER": "OTHER"}
+                     "PUBLIC_BUILDINGS": "SCHOOL", "LIGHTING": "LIGHTING", "WASTE_COLLECTION": "WASTE",
+                     "OTHER": "OTHER"}
 
 # Interior governorates: transport/logistics surcharge (assumption)
 INTERIOR_GOVERNORATES = {"kasserine", "sidi bouzid", "gafsa", "kairouan", "tozeur", "kebili", "tataouine",

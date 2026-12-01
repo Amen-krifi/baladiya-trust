@@ -108,7 +108,7 @@ def test_cluster_uses_max_quantity_not_sum(skill):
     ("fuite d'eau devant la maison", "WATER_SANITATION"),
     ("lazem jnina lel sghar", "GREEN_SPACES"),
     ("المدرسة تحب ترميم", "PUBLIC_BUILDINGS"),
-    ("الزبلة مكدسة قدام الديار", "OTHER"),            # no waste category in Person A's model yet
+    ("الزبلة مكدسة قدام الديار", "WASTE_COLLECTION"),  # Person A's waste category
 ])
 def test_category_uses_person_a_values(skill, text, category):
     assert skill.parse_one(text)["category"] == category
