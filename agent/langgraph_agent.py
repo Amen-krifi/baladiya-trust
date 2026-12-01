@@ -328,7 +328,8 @@ def build_graph(gateway: McpGateway, llm=None, checkpointer=None,
                     "trace": [_trace("human_gate", inputs={"role": role, "decision": decision}, ok=False,
                                      error=problem)]}
         record = {"decision": decision, "approver_role": role, "approver_id": answer.get("approver_id"),
-                  "reason": str(answer["reason"]).strip()}
+                  "reason": str(answer["reason"]).strip(),
+                  "approval_record_id": answer.get("approval_record_id")}  # Person A's ApprovalRecord (Step H3)
         return {"human_decision": record, "human_gate_error": "", "approval_state": decision, "status": RUNNING,
                 "trace": [_trace("human_gate", "ApprovalRecord", outputs=record)]}
 
@@ -349,8 +350,9 @@ def build_graph(gateway: McpGateway, llm=None, checkpointer=None,
             "municipality_code": rec["municipality_code"], "approved_amount_tnd": rec["amount_tnd"],
             "idempotency_key": f"settle-{rec['tranche_id']}-{state['thread_id']}",
             "approved_by_role": decision["approver_role"], "approval_reason": decision["reason"],
-            "next_step": ("Person A's backend creates the SettlementRecord + ApprovalRecord, then calls Person C's "
-                          "LedgerService.release_tranche(tranche_id, idempotency_key, settlement_commitment)"),
+            "approval_record_id": decision.get("approval_record_id"),
+            "next_step": ("Person A's request_settlement() creates the SETTLEMENT_PENDING record from the human "
+                          "ApprovalRecord, then Person C's LedgerService.release_tranche settles it on-chain"),
         }
         return {"settlement_request": request,
                 "trace": [_trace("settlement_handoff", "SettlementRecord (draft)", outputs=request)]}
