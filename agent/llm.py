@@ -1,4 +1,4 @@
-"""LLM access for the agent: Groq (llama-3.3-70b) first, Ollama as local fallback, or none.
+"""LLM access for the agent: Groq (openai/gpt-oss-120b) first, Ollama as local fallback, or none.
 
 The LLM is only used for LANGUAGE: proposing the order of a plan, writing the auditor briefing
 and replying to citizens. It never decides money: every amount and every approval rule is
@@ -6,7 +6,7 @@ deterministic Python, and every LLM output is validated or has a template fallba
 
 Environment (.env):
     LLM_PROVIDER = groq (default if GROQ_API_KEY is set) | ollama | none
-    GROQ_API_KEY, GROQ_MODEL (default llama-3.3-70b-versatile)
+    GROQ_API_KEY, GROQ_MODEL (default openai/gpt-oss-120b)
     OLLAMA_MODEL (default llama3.1), OLLAMA_BASE_URL (default http://localhost:11434)
 """
 import os
@@ -23,7 +23,7 @@ def get_llm():
         if provider == "groq":
             from langchain_groq import ChatGroq
 
-            primary = ChatGroq(model=os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"),
+            primary = ChatGroq(model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
                                temperature=0, timeout=30, max_retries=1)
             try:  # if Groq fails at call time (rate limit, network), try the local Ollama model
                 from langchain_ollama import ChatOllama
