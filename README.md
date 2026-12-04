@@ -94,3 +94,5 @@ Useful service commands:
 - [`docs/shared-services.md`](docs/shared-services.md) — Typed Python & HTTP service contracts for Persons B, C, and D
 - [`docs/traceability-matrix.md`](docs/traceability-matrix.md) — Professor/Track 4 requirements-to-code-to-test matrix
 - [`docs/starter-template-alignment.md`](docs/starter-template-alignment.md) — Track 01 starter template → Track 04 mapping
+- [`docs/person-b-ai-mcp-ml.md`](docs/person-b-ai-mcp-ml.md) — Person B: LangGraph agent, BaladiyaTreasuryMCP, Track 4 skills, ML detectors, how to run and test
+- [`docs/person-b-defense.md`](docs/person-b-defense.md) — Person B: pitch, design decisions, likely questions, limitations
