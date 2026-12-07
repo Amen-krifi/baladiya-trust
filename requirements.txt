@@ -23,3 +23,13 @@ strawberry-graphql-django==0.99.0
 tzdata==2026.6
 # Blockchain layer (Person C)
 web3==8.0.0
+# AI agent, MCP server and ML (Person B) - see docs/person-b-ai-mcp-ml.md
+langgraph==1.2.24
+langgraph-checkpoint-postgres==3.2.1
+langchain-core==1.8.5
+langchain-groq==1.2.1
+langchain-ollama==1.2.0
+mcp==2.3.0
+numpy==2.5.5
+pandas==3.1.1
+scikit-learn==1.9.1

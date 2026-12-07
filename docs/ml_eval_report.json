@@ -1,0 +1,102 @@
+{
+  "thresholds": {
+    "DETECTOR_VERSION": "1.0.0",
+    "LAG_CRITICAL_PP": 20.0,
+    "LAG_MEDIUM_PP": 10.0,
+    "REGRESSION_PP": 10.0,
+    "Z_WINDOW": 5,
+    "Z_MIN_PERIODS": 3,
+    "Z_THRESHOLD": 4.0,
+    "Z_STD_FLOOR": 2.5,
+    "IF_CONTAMINATION": 0.03,
+    "IF_RANDOM_STATE": 42,
+    "SYBIL_WINDOW_MINUTES": 10,
+    "SYBIL_MIN_BURST": 8,
+    "NEW_ACCOUNT_DAYS": 2.0,
+    "NEW_ACCOUNT_SHARE": 0.7,
+    "SAME_AMOUNT_SHARE": 0.8,
+    "VOTE_IF_CONTAMINATION": 0.03
+  },
+  "works": {
+    "rows": 1117,
+    "true_anomalies": 63,
+    "rules_only": {
+      "precision": 0.955,
+      "recall": 0.667,
+      "f1": 0.785,
+      "tp": 42,
+      "fp": 2,
+      "fn": 21,
+      "tn": 1052
+    },
+    "rolling_zscore_only": {
+      "precision": 1.0,
+      "recall": 0.143,
+      "f1": 0.25,
+      "tp": 9,
+      "fp": 0,
+      "fn": 54,
+      "tn": 1054
+    },
+    "isolation_forest_only": {
+      "precision": 1.0,
+      "recall": 0.54,
+      "f1": 0.701,
+      "tp": 34,
+      "fp": 0,
+      "fn": 29,
+      "tn": 1054
+    },
+    "combined": {
+      "precision": 0.962,
+      "recall": 0.81,
+      "f1": 0.879,
+      "tp": 51,
+      "fp": 2,
+      "fn": 12,
+      "tn": 1052
+    },
+    "recall_by_anomaly_kind": {
+      "FAKE_JUMP": 1.0,
+      "GHOST_INSPECTION": 1.0,
+      "REGRESSION": 1.0,
+      "STALL_PAID": 0.676
+    }
+  },
+  "votes": {
+    "rows": 3173,
+    "true_anomalies": 84,
+    "rule_only": {
+      "precision": 1.0,
+      "recall": 0.702,
+      "f1": 0.825,
+      "tp": 59,
+      "fp": 0,
+      "fn": 25,
+      "tn": 3089
+    },
+    "isolation_forest_only": {
+      "precision": 0.961,
+      "recall": 0.881,
+      "f1": 0.919,
+      "tp": 74,
+      "fp": 3,
+      "fn": 10,
+      "tn": 3086
+    },
+    "combined": {
+      "precision": 0.961,
+      "recall": 0.881,
+      "f1": 0.919,
+      "tp": 74,
+      "fp": 3,
+      "fn": 10,
+      "tn": 3086
+    },
+    "recall_by_anomaly_kind": {
+      "SLOW_SYBIL_RING": 0.6,
+      "SYBIL_RING": 1.0
+    },
+    "community_meeting_false_alarms": 0
+  }
+}

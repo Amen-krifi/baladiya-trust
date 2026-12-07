@@ -26,8 +26,26 @@ from blockchain.errors import (
     TransactionRevertedError,
     WrongChainError,
 )
-from blockchain.ledger import LedgerService
-from blockchain.transactions import ConfirmationStatus, TxResult
+
+# LedgerService, TxResult and ConfirmationStatus need web3. They are loaded LAZILY (PEP 562), only when first used,
+# so code that only computes commitments/nullifiers (e.g. Person B's ZKSoulboundResidencyVoterSkill) does not
+# import web3. `from blockchain import LedgerService` keeps working exactly as before.
+_LAZY = {
+    "LedgerService": ("blockchain.ledger", "LedgerService"),
+    "ConfirmationStatus": ("blockchain.transactions", "ConfirmationStatus"),
+    "TxResult": ("blockchain.transactions", "TxResult"),
+}
+
+
+def __getattr__(name):
+    if name in _LAZY:
+        import importlib
+
+        module_name, attribute = _LAZY[name]
+        value = getattr(importlib.import_module(module_name), attribute)
+        globals()[name] = value  # cache: the import happens only once
+        return value
+    raise AttributeError(f"module 'blockchain' has no attribute {name!r}")
 
 __all__ = [
     "AbiError",
