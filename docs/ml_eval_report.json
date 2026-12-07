@@ -15,7 +15,11 @@
     "NEW_ACCOUNT_DAYS": 2.0,
     "NEW_ACCOUNT_SHARE": 0.7,
     "SAME_AMOUNT_SHARE": 0.8,
-    "VOTE_IF_CONTAMINATION": 0.03
+    "VOTE_IF_CONTAMINATION": 0.03,
+    "FORECAST_WINDOW": 6,
+    "FORECAST_MIN_POINTS": 3,
+    "FORECAST_STALL_PACE_PCT_PER_DAY": 0.05,
+    "FORECAST_LATE_DAYS": 14
   },
   "works": {
     "rows": 1117,
@@ -98,5 +102,13 @@
       "SYBIL_RING": 1.0
     },
     "community_meeting_false_alarms": 0
+  },
+  "forecast": {
+    "projects_evaluated": 52,
+    "horizon_weeks": 4,
+    "history_share": 0.6,
+    "mae_pp": 4.24,
+    "baseline_last_value_mae_pp": 29.4,
+    "within_5pp_share": 0.615
   }
 }

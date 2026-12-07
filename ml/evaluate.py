@@ -9,6 +9,7 @@ from pathlib import Path
 from sklearn.metrics import confusion_matrix, f1_score, precision_score, recall_score
 
 from . import config as C
+from .forecast import backtest
 from .synthetic import make_votes_dataset, make_works_dataset
 from .vote_detector import SybilVoteDetector
 from .works_detector import WorksAnomalyDetector
@@ -55,8 +56,11 @@ def evaluate() -> dict:
         "community_meeting_false_alarms": int(votes.loc[votes["participant_id"].str.startswith("M"),
                                                         "is_anomaly"].sum()),
     }
+    # forecast: time-split backtest on a DIFFERENT seed than the detector data (no look-ahead)
+    forecast_report = backtest(make_works_dataset(seed=101), horizon_weeks=4)
+
     thresholds = {k: v for k, v in vars(C).items() if k.isupper()}
-    return {"thresholds": thresholds, "works": works_report, "votes": votes_report}
+    return {"thresholds": thresholds, "works": works_report, "votes": votes_report, "forecast": forecast_report}
 
 
 def to_markdown(r: dict) -> str:
@@ -82,12 +86,22 @@ def to_markdown(r: dict) -> str:
         "Recall by anomaly kind: " + ", ".join(f"{k} {x}" for k, x in v["recall_by_anomaly_kind"].items()),
         f"False alarms on the legitimate community-meeting burst: {v['community_meeting_false_alarms']}",
         "",
+        f"## Progress forecaster (linear pace on the last {r['thresholds']['FORECAST_WINDOW']} inspections)",
+        f"Time-split backtest on {r['forecast']['projects_evaluated']} normal projects (seed 101): history = first "
+        f"{int(r['forecast']['history_share'] * 100)} % of inspections, predict progress {r['forecast']['horizon_weeks']} weeks later.",
+        "",
+        "| Method | MAE (points) | Within 5 points |",
+        "|---|---|---|",
+        f"| linear pace forecast | {r['forecast']['mae_pp']} | {r['forecast']['within_5pp_share']} |",
+        f"| baseline: last value | {r['forecast']['baseline_last_value_mae_pp']} | - |",
+        "",
         "## Limitations",
         "- The data is synthetic: real municipal data would change the numbers. Thresholds are in ml/config.py.",
         "- Rules only see one signal at a time; IsolationForest sees combinations but is less explainable.",
         "- A slow, careful sybil ring is harder to catch than a burst: it relies on the new-account signal.",
         "- GPS can be spoofed: a location inside the radius is a signal, never a proof of completed works.",
         "- Every anomaly is OPEN for human review: the detector never blocks money by itself.",
+        "- The forecaster assumes a constant pace; weather, permits or a new crew change it. It is advisory only.",
     ])
 
 

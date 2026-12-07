@@ -1,7 +1,7 @@
 # Person B: AI, MCP and Machine Learning
 
 Owner: Person B. Code: [`agent/`](../agent/), [`mcp_server/`](../mcp_server/), [`ml/`](../ml/).
-Tests: 133 in [`tests/`](../tests/) (see the end of this page).
+Tests: 141 in [`tests/`](../tests/) (see the end of this page).
 
 The one rule behind everything here: **the AI recommends, a human decides.** The agent runs as the
 `AGENT_SERVICE` account. It can compute, explain and save its results, but it can never approve a
@@ -103,6 +103,7 @@ restart and can be approved hours later from another process; in-memory otherwis
 | Tool | `estimate_public_work_cost(category, quantity, municipality_code)` | Cost range with confidence |
 | Tool | `check_tranche_against_progress(project_id)` | ML check: `HOLD_NEXT_TRANCHE`, `NEEDS_HUMAN_REVIEW` or `NO_OBJECTION` |
 | Tool | `check_budget_envelope(municipality_code, amount_tnd)` | Can the envelope afford it? |
+| Tool | `forecast_project_completion(project_id)` | ML forecast: predicted completion date, `ON_TRACK` / `AT_RISK` / `LATE` / `STALLED` vs the target end date (also included in `check_tranche_against_progress`) |
 | Prompt | `auditor_briefing(tool_result_json, language)` | Template for the auditor summary |
 
 Data source: `BALADIYA_MCP_DATA=demo` (built-in Sbeitla/Monastir data, default) or `django`
@@ -119,7 +120,7 @@ Try it without the Inspector: `python -m mcp_server.demo_client`.
 | `PublicWorksCostEstimator` | [`cost_estimator.py`](../agent/skills/cost_estimator.py) | Illustrative unit costs (`illustrative_v1`), +10 % for interior governorates, range ±20/35/60 % by confidence. |
 | `ZKSoulboundResidencyVoterSkill` | [`zk_soulbound_residency_voter.py`](../agent/skills/zk_soulbound_residency_voter.py) | 8 checks using Person C's commitments: credential valid for the round's municipality, not revoked, per-round/proposal nullifier not used. Fails closed (`PENDING` if the chain is down). Honest: commitments + nullifiers, **not** a zero-knowledge proof. |
 
-## 5. Machine learning: anomaly detection
+## 5. Machine learning: anomaly detection and forecasting
 
 [`ml/`](../ml/), thresholds in [`ml/config.py`](../ml/config.py), report in [`ml_eval_report.md`](ml_eval_report.md)
 (`python -m ml.evaluate`, synthetic labelled data).
@@ -130,6 +131,12 @@ Try it without the Inspector: `python -m mcp_server.demo_client`.
   **P 0.961, R 0.881, F1 0.919**, and **0 false alarms** on a legitimate community-meeting burst.
 * Every anomaly is saved `OPEN` for human review (Person A forces it for `AGENT_SERVICE`). The
   detector never blocks money by itself; it only informs the recommendation.
+* **Progress forecaster** ([`ml/forecast.py`](../ml/forecast.py)): straight-line pace fitted on the last 6
+  inspections, extended to 100 %, compared with `WorkProject.target_end_date` ->
+  `ON_TRACK` / `AT_RISK` (late by up to 14 days) / `LATE` / `STALLED` / `COMPLETED`. Time-split backtest on a
+  separate seed: predicting progress 4 weeks ahead, **MAE 4.24 points vs 29.4** for the "nothing changes"
+  baseline. Exposed as the MCP tool `forecast_project_completion`, inside `check_tranche_against_progress`,
+  and as a dashed projection on the dashboard's *Public works* page. Advisory only.
 
 ## 6. Integration with Person A and Person C
 
@@ -188,7 +195,8 @@ Environment (`.env`, never committed): `GROQ_API_KEY`, `GROQ_MODEL` (default `op
 | `test_persistence.py` | 11 | saving through Person A's services, redaction, QF cross-check |
 | `test_mcp_django_repository.py` | 9 | MCP tools on Person A's database |
 | `test_agent_service.py` | 10 | full story: hold, approval record, settlement, AI refused |
-| **Total** | **133** | (the Postgres checkpoint test needs `AGENT_TEST_POSTGRES_URL`) |
+| `test_forecast.py` | 8 | pace, completion date, late/at-risk thresholds, stalled, backtest vs baseline, MCP tool |
+| **Total** | **141** | (the Postgres checkpoint test needs `AGENT_TEST_POSTGRES_URL`) |
 
 ## 9. Limitations
 

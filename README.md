@@ -22,7 +22,7 @@ Baladiya-Trust is a multi-protocol Tunisian civic-tech platform that lets citize
 | Member | Ownership | Key Folders / Modules |
 |---|---|---|
 | **Person A** | Central Django 6 backend, PostgreSQL schema & constraints, SimpleJWT + RBAC + municipal scoping, REST v1 APIs, Strawberry GraphQL + `DataLoader`, typed Pydantic service contracts, financial/chain invariants | [`config/`](config/), [`apps/`](apps/), [`docs/`](docs/), [`tests/`](tests/) |
-| **Person B** | `LangGraph` orchestration, `FastMCP` (`BaladiyaTreasuryMCP`), Track 4 skills (`DarjaProposalClustererSkill`, `QuadraticFundingMathSkill`, `ZKSoulboundResidencyVoterSkill`), cost estimator, `IsolationForest` / Z-Score ML detectors | [`agent/`](agent/), [`mcp_server/`](mcp_server/) |
+| **Person B** | `LangGraph` orchestration, `FastMCP` (`BaladiyaTreasuryMCP`), Track 4 skills (`DarjaProposalClustererSkill`, `QuadraticFundingMathSkill`, `ZKSoulboundResidencyVoterSkill`), cost estimator, `IsolationForest` / Z-Score ML detectors, progress forecaster | [`agent/`](agent/), [`mcp_server/`](mcp_server/), [`ml/`](ml/) |
 | **Person C** | Solidity smart contracts, Foundry Anvil deployment, `Web3.py` transaction & receipt verification, salted residency commitment / nullifier primitives | [`contracts/`](contracts/) |
 | **Person D** | `proto3` / gRPC streaming server, telemetry simulator, Channels/SSE consumers, Streamlit + Plotly/Folium command center, `n8n` boundary workflows | [`protos/`](protos/), [`grpc_service/`](grpc_service/), [`simulator/`](simulator/), [`dashboard/`](dashboard/), [`workflows/`](workflows/) |
 
