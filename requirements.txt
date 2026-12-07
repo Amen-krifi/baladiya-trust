@@ -33,6 +33,10 @@ mcp==2.3.0
 numpy==2.5.5
 pandas==3.1.1
 scikit-learn==1.9.1
+# gRPC field telemetry (Person D) - same pins as grpc_service/requirements.txt
+grpcio==1.86.0
+grpcio-tools==1.86.0
+protobuf==7.36.2
 # Command-center dashboard (Person D)
 streamlit==1.68.0
 plotly==7.2.0

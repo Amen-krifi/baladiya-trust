@@ -14,6 +14,7 @@ from dashboard import data, state
 from dashboard.ui import charts
 from dashboard.ui import components as ui
 from dashboard.ui import theme
+from ml.forecast import ProgressForecaster
 
 MS_STYLE = {  # milestone status -> (color, icon)
     "VERIFIED": (theme.GOOD, "✓"), "UNDER_REVIEW": (theme.WARNING, "!"),
@@ -116,5 +117,17 @@ def render():
                 marker=dict(size=8, color=theme.AQUA, line=dict(color=theme.SURFACE, width=2)),
                 fill="tozeroy", fillcolor="rgba(0,168,136,0.10)",
                 hovertemplate="%{x|%d %b %H:%M}<br>%{y}% reported<extra></extra>"))
-            fig.update_layout(yaxis=dict(range=[0, 105], ticksuffix="%"), xaxis=dict(tickformat="%d %b"))
+            target = projects.loc[projects["id"] == pid, "target_end_date"]
+            fc = ProgressForecaster().forecast(
+                pd.DataFrame({"captured_at": p_in["captured_at"], "progress_pct": p_in["progress_percentage"]}),
+                target.iloc[0] if len(target) else None, pid)
+            if fc["predicted_completion_date"] and fc["status"] != "COMPLETED":
+                fig.add_trace(go.Scatter(  # dashed projection of the current pace up to 100 %
+                    x=[p_in["captured_at"].iloc[-1], pd.Timestamp(fc["predicted_completion_date"])],
+                    y=[fc["latest_progress_pct"], 100], mode="lines", line=dict(color=theme.WARNING, width=2, dash="dash"),
+                    hovertemplate="forecast: 100% around %{x|%d %b %Y}<extra></extra>"))
+            fig.update_layout(yaxis=dict(range=[0, 105], ticksuffix="%"), xaxis=dict(tickformat="%d %b"),
+                              showlegend=False)
             charts.show(fig, 260)
+            ui.html(ui.card("Completion forecast", "ML · linear pace on the last inspections · advisory only",
+                            fc["explanation"], right=ui.status_pill(fc["status"])))
