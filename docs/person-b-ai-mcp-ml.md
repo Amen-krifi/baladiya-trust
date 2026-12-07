@@ -1,7 +1,7 @@
 # Person B: AI, MCP and Machine Learning
 
 Owner: Person B. Code: [`agent/`](../agent/), [`mcp_server/`](../mcp_server/), [`ml/`](../ml/).
-Tests: 141 in [`tests/`](../tests/) (see the end of this page).
+Tests: 150 in [`tests/`](../tests/) (see the end of this page).
 
 The one rule behind everything here: **the AI recommends, a human decides.** The agent runs as the
 `AGENT_SERVICE` account. It can compute, explain and save its results, but it can never approve a
@@ -129,6 +129,9 @@ Try it without the Inspector: `python -m mcp_server.demo_client`.
   rolling z-score (> 4), IsolationForest (contamination 0.03). Combined: **P 0.962, R 0.81, F1 0.879**.
 * **Sybil vote detector**: burst rule + IsolationForest on 4 features (account age, burst size, share of new accounts, share of identical amounts); no participant id is stored in the anomaly. Combined:
   **P 0.961, R 0.881, F1 0.919**, and **0 false alarms** on a legitimate community-meeting burst.
+* **Held-out check**: IsolationForest is also trained on one synthetic dataset and scored on a new one it
+  never saw (different seeds). Combined F1 stays at **0.847** (works) and **0.832** (votes). The report shows
+  TP / FP / FN / TN and a confusion matrix for each detector.
 * Every anomaly is saved `OPEN` for human review (Person A forces it for `AGENT_SERVICE`). The
   detector never blocks money by itself; it only informs the recommendation.
 * **Progress forecaster** ([`ml/forecast.py`](../ml/forecast.py)): straight-line pace fitted on the last 6
@@ -157,6 +160,20 @@ run = run_agent("TRANCHE_RELEASE_REQUEST", project_id)          # -> WAITING_HUM
 done = decide(run["thread_id"], request.user, "APPROVED", "Photos and GPS checked.")
 # -> outcome SETTLEMENT_REQUESTED, approval_record_id, settlement SETTLEMENT_PENDING
 ```
+
+The same two steps over REST (JWT of a `REGIONAL_AUDITOR` of the municipality, or a `NATIONAL_ADMIN`):
+
+```http
+POST /api/v1/agent-executions/run/
+{"trigger_type": "TRANCHE_RELEASE_REQUEST", "target_id": "<project uuid>"}
+-> 201 {"agent_execution_id": "...", "status": "WAITING_HUMAN", "recommendation": {...}}
+
+POST /api/v1/agent-executions/<agent_execution_id>/decide/
+{"decision": "APPROVED", "reason": "Photos and GPS checked."}
+-> 200 {"outcome": "SETTLEMENT_REQUESTED", "approval_record_id": "...", "settlement": {...}}
+```
+
+`AGENT_SERVICE` and citizens get `403`, another municipality's auditor gets `404`, a second decision gets `409`.
 
 ## 7. How to run
 
@@ -188,15 +205,16 @@ Environment (`.env`, never committed): `GROQ_API_KEY`, `GROQ_MODEL` (default `op
 |---|---|---|
 | `test_quadratic_funding_math.py` | 12 | formula, cap, rounding, rejections |
 | `test_darja_proposal_clusterer.py` | 31 | normalisation, language, topics, duplicates, clusters |
-| `test_ml_anomaly.py` | 13 | rules, z-score, IsolationForest, sybil bursts |
+| `test_ml_anomaly.py` | 15 | rules, z-score, IsolationForest, sybil bursts, held-out evaluation, confusion matrix |
 | `test_mcp_server.py` | 11 | resources, tools, prompt, errors through a real MCP client |
 | `test_zk_soulbound_residency_voter.py` | 15 | 8 checks, revocation, nullifier reuse, fail closed |
 | `test_langgraph_agent.py` | 21 | plan validation, re-plan, interrupt/resume, roles, Postgres checkpoint |
 | `test_persistence.py` | 11 | saving through Person A's services, redaction, QF cross-check |
 | `test_mcp_django_repository.py` | 9 | MCP tools on Person A's database |
 | `test_agent_service.py` | 10 | full story: hold, approval record, settlement, AI refused |
+| `test_agent_api.py` | 7 | REST run / decide: roles, municipal scoping, validation, full story, decide once |
 | `test_forecast.py` | 8 | pace, completion date, late/at-risk thresholds, stalled, backtest vs baseline, MCP tool |
-| **Total** | **141** | (the Postgres checkpoint test needs `AGENT_TEST_POSTGRES_URL`) |
+| **Total** | **150** | (the Postgres checkpoint test needs `AGENT_TEST_POSTGRES_URL`) |
 
 ## 9. Limitations
 

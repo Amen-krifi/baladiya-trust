@@ -129,3 +129,27 @@ def test_vote_detector_quality(report):
     v = report["votes"]
     assert v["combined"]["f1"] >= 0.8
     assert v["community_meeting_false_alarms"] == 0
+
+
+# ---------------------------------------------------------------- held-out evaluation + confusion matrix
+def test_held_out_evaluation_and_full_confusion_matrix():
+    from ml.evaluate import evaluate
+
+    r = evaluate()
+    for section in ("works", "votes"):
+        m = r["holdout"][section]["combined"]
+        assert set(m) >= {"tp", "fp", "fn", "tn", "precision", "recall", "f1"}
+        assert m["tp"] + m["fp"] + m["fn"] + m["tn"] == r["holdout"][section]["rows"]
+        assert m["f1"] >= 0.75                 # still useful on data the model never saw
+    assert r["holdout"]["train_seeds"]["works"] != r["holdout"]["test_seeds"]["works"]
+
+
+def test_fit_on_other_data_changes_only_the_isolation_forest():
+    from ml.synthetic import make_works_dataset
+    from ml.works_detector import WorksAnomalyDetector
+
+    train, test = make_works_dataset(seed=7), make_works_dataset(seed=23)
+    same = WorksAnomalyDetector().score(test)
+    held = WorksAnomalyDetector().score(test, fit_on=train)
+    assert (same["rules_any"] == held["rules_any"]).all()      # rules have no training step
+    assert (same["zscore_jump"] == held["zscore_jump"]).all()

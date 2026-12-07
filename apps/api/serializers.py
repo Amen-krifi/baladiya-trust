@@ -464,6 +464,41 @@ class AgentExecutionSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class AgentRunSerializer(serializers.Serializer):
+    """POST /api/v1/agent-executions/run/ — start Person B's LangGraph agent (advisory only)."""
+
+    TRIGGERS = ("FUNDING_ROUND_CLOSED", "TRANCHE_RELEASE_REQUEST", "CITIZEN_PROPOSAL")
+
+    trigger_type = serializers.ChoiceField(choices=TRIGGERS)
+    target_id = serializers.CharField(required=False, allow_blank=False, max_length=64)
+    municipality_code = serializers.CharField(required=False, allow_blank=False, max_length=32)
+    citizen_text = serializers.CharField(required=False, allow_blank=False, max_length=2000)
+
+    def validate(self, attrs):
+        trigger = attrs["trigger_type"]
+        if trigger == "CITIZEN_PROPOSAL":
+            if not attrs.get("municipality_code") or not attrs.get("citizen_text"):
+                raise serializers.ValidationError(
+                    "CITIZEN_PROPOSAL needs municipality_code and citizen_text.")
+        elif not attrs.get("target_id"):
+            raise serializers.ValidationError(f"{trigger} needs target_id (round or project id).")
+        return attrs
+
+
+class AgentDecisionSerializer(serializers.Serializer):
+    """POST /api/v1/agent-executions/{id}/decide/ — a HUMAN answers a paused agent run."""
+
+    decision = serializers.ChoiceField(choices=("APPROVED", "REJECTED"))
+    reason = serializers.CharField(max_length=1000)
+    approved_amount_tnd = serializers.DecimalField(max_digits=14, decimal_places=3, required=False,
+                                                   min_value=Decimal("0.001"))
+
+    def validate_reason(self, value):
+        if not value.strip():
+            raise serializers.ValidationError("A reason is required.")
+        return value.strip()
+
+
 class ApprovalCreateSerializer(serializers.Serializer):
     target_type = serializers.ChoiceField(
         choices=[ApprovalTargetType.PROPOSAL, ApprovalTargetType.TRANCHE]

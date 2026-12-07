@@ -71,8 +71,12 @@ class WorksAnomalyDetector:
         self.model = IsolationForest(n_estimators=200, contamination=contamination,
                                      random_state=C.IF_RANDOM_STATE)
 
-    def score(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Return the input rows + features + one boolean column per detector + is_anomaly."""
+    def score(self, df: pd.DataFrame, fit_on: pd.DataFrame | None = None) -> pd.DataFrame:
+        """Return the input rows + features + one boolean column per detector + is_anomaly.
+
+        fit_on: optional OTHER inspections to learn "normal" from (held-out evaluation). By default
+        IsolationForest is fitted on `df` itself (unsupervised, as in production).
+        """
         d = build_features(df)
         d["rule_lag_critical"] = d["lag_pp"] > C.LAG_CRITICAL_PP
         d["rule_lag_medium"] = (d["lag_pp"] > C.LAG_MEDIUM_PP) & ~d["rule_lag_critical"]
@@ -81,8 +85,9 @@ class WorksAnomalyDetector:
         d["zscore_jump"] = d["zscore"] > C.Z_THRESHOLD  # one-sided: only sudden INCREASES
 
         X = d[IF_FEATURES].to_numpy()
-        if len(d) >= 20:  # IsolationForest needs a minimum of data to learn "normal"
-            self.model.fit(X)
+        X_fit = X if fit_on is None else build_features(fit_on)[IF_FEATURES].to_numpy()
+        if len(X_fit) >= 20:  # IsolationForest needs a minimum of data to learn "normal"
+            self.model.fit(X_fit)
             d["iforest_score"] = -self.model.decision_function(X)  # higher = more anomalous
             d["iforest_outlier"] = self.model.predict(X) == -1
         else:
