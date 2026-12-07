@@ -66,3 +66,26 @@ def render():
         charts.show(fig, max(220, 70 * len(order) + 80))
         ui.note("🔍 <b>Statuses come straight from the backend.</b> The dashboard never marks a payment as done "
                 "on its own; only a confirmed on-chain receipt does.")
+
+        ui.section("Verify a receipt", "ask the smart contract itself, not the database")
+        labels = {s.id: f"{projects.get(s.project, 'Project')} · {data.tnd(s.approved_amount_tnd)} · "
+                        f"{data.short_hash((s.receipt or {}).get('transaction_hash'))}"
+                  for s in sets.sort_values("created_at", ascending=False).itertuples()}
+        sid = st.selectbox("Settlement", list(labels), format_func=labels.get, key="verify_sid")
+        if st.button("🔍 Verify on-chain", key="verify_go", use_container_width=True):
+            with st.spinner("Reading the contract and the transaction receipt…"):
+                ok, body = state.act("GET", f"/api/v1/chain/settlements/{sid}/verify/")
+            if not ok:
+                st.warning(f"Could not verify right now. {body}")
+            elif body.get("consistent"):
+                st.success(f"✓ Genuine: the contract holds this settlement ({data.tnd(body['onchain_amount_tnd'])}), "
+                           "the transaction is confirmed and the commitment matches the accepted evidence.")
+            else:
+                problems = []
+                if not body.get("found_on_chain"):
+                    problems.append("the contract has no settlement with this commitment")
+                if body.get("transaction") != "CONFIRMED":
+                    problems.append(f"transaction: {body.get('transaction') or 'no receipt'}")
+                if not body.get("commitment_matches_evidence"):
+                    problems.append("the commitment does not match the recorded evidence")
+                st.error("✕ Not verified: " + "; ".join(problems or ["amounts differ"]) + ".")

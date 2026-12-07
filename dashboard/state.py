@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from dashboard import data
-from dashboard.api import AuthFailed, BackendDown, DashboardApi, TokenExpired
+from dashboard.api import ApiError, AuthFailed, BackendDown, DashboardApi, Forbidden, ServiceUnavailable, TokenExpired
 from dashboard.live import LiveFeed
 
 BACKEND_URL = os.environ.get("BACKEND_API_URL", "http://localhost:8000")
@@ -68,11 +68,23 @@ def sign_in(username, password):
     st.session_state["auth"] = api().login(username, password)
 
 
+@st.cache_data(ttl=60, show_spinner=False)
+def public_municipalities():
+    """Municipalities offered on the sign-up form (public endpoint, no login needed)."""
+    return api().public_municipalities()
+
+
+def sign_up(username, email, password, municipality_id, first_name="", last_name=""):
+    """Register a new citizen account, then sign straight in with it."""
+    api().register(username, email, password, municipality_id, first_name, last_name)
+    sign_in(username, password)
+
+
 def sign_out():
     feed = st.session_state.get("live_feed")
     if feed is not None:
         feed.stop()
-    for key in ("auth", "scope", "live_feed", "live_key", "live_seen", "live_recent", "live_toasts"):
+    for key in ("auth", "scope", "live_feed", "live_key", "live_seen", "live_recent", "live_toasts", "flash", "qf_last"):
         st.session_state.pop(key, None)
     st.cache_data.clear()
 
@@ -159,6 +171,52 @@ def live_feed():
     else:
         feed.set_token(a["access"])
     return feed
+
+
+# ---- actions -------------------------------------------------------------------------------
+def act(method, path, payload=None):
+    """Run a backend action as the signed-in user. Returns (ok, body_or_message).
+
+    Renews an expired access token once. On success the cached lists are dropped so every page
+    shows the new state. Failures come back as the backend's own explanation.
+    """
+    a = auth()
+    if not a:
+        return False, "Please sign in first."
+    for attempt in (1, 2):
+        try:
+            body = api().send(method, path, a["access"], payload)
+        except TokenExpired:
+            if attempt == 2:
+                return False, "Your session expired. Please sign in again."
+            renew_token()
+            continue
+        except Forbidden as exc:
+            return False, f"Not allowed: {exc}"
+        except ServiceUnavailable as exc:
+            return False, f"Service unavailable: {exc}"
+        except BackendDown as exc:
+            return False, str(exc)
+        except ApiError as exc:
+            return False, str(exc) or "The backend refused this action."
+        _fetch.clear()
+        return True, body
+    return False, "Unexpected error."
+
+
+def flash(kind, message):
+    """Show a message once, after the next rerun (st.rerun would otherwise erase it)."""
+    st.session_state.setdefault("flash", []).append((kind, message))
+
+
+def show_flash():
+    for kind, message in st.session_state.pop("flash", []):
+        getattr(st, kind)(message)
+
+
+@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
+def public_projects():
+    return api().public_projects()
 
 
 def refresh_data():

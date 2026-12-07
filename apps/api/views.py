@@ -103,7 +103,11 @@ class MunicipalityViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ("create", "update", "partial_update", "destroy"):
             return [IsNationalAdmin()]
-        return [permissions.IsAuthenticated()]
+        if self.action in ("list", "retrieve", "metadata", None):
+            return [permissions.IsAuthenticated()]
+        # Custom @action endpoints keep the permission_classes declared on the action (e.g. reserve,
+        # qf-allocations, calculate-qf); returning IsAuthenticated here would silently drop them.
+        return super().get_permissions()
 
     def get_queryset(self):
         user = self.request.user
@@ -134,7 +138,11 @@ class BudgetEnvelopeViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ("create", "update", "partial_update", "destroy"):
             return [IsNationalAdmin()]
-        return [permissions.IsAuthenticated()]
+        if self.action in ("list", "retrieve", "metadata", None):
+            return [permissions.IsAuthenticated()]
+        # Custom @action endpoints keep the permission_classes declared on the action (e.g. reserve,
+        # qf-allocations, calculate-qf); returning IsAuthenticated here would silently drop them.
+        return super().get_permissions()
 
     def get_queryset(self):
         return scope_queryset_to_municipality(
@@ -171,7 +179,11 @@ class FundingRoundViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ("create", "update", "partial_update", "destroy"):
             return [IsNationalAdmin()]
-        return [permissions.IsAuthenticated()]
+        if self.action in ("list", "retrieve", "metadata", None):
+            return [permissions.IsAuthenticated()]
+        # Custom @action endpoints keep the permission_classes declared on the action (e.g. reserve,
+        # qf-allocations, calculate-qf); returning IsAuthenticated here would silently drop them.
+        return super().get_permissions()
 
     def get_queryset(self):
         user = self.request.user
@@ -240,6 +252,68 @@ class FundingRoundViewSet(viewsets.ModelViewSet):
         )
         return Response(
             QFAllocationResultSerializer(results, many=True).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="calculate-qf",
+        permission_classes=[IsHumanApprover],
+    )
+    def calculate_qf(self, request, pk=None):
+        """Run Person B's QuadraticFundingMathSkill on the round's real contributions and store the result.
+
+        The numbers are then re-checked by record_qf_allocations (deterministic Decimal arithmetic, pool and
+        budget caps), so the stored result is exactly what the formula gives on the database contributions.
+        """
+        from decimal import Decimal
+
+        from agent.skills.quadratic_funding_math import QuadraticFundingMathSkill
+
+        funding_round = self.get_object()
+        rows = [
+            {
+                "participant_id": str(c.participant_id),
+                "proposal_id": str(c.proposal_id),
+                "amount_tnd": str(c.amount_tnd),
+                "support_weight": str(c.support_weight),
+                "contribution_type": c.contribution_type,
+                "eligibility_status": c.eligibility_status,
+            }
+            for c in Contribution.objects.filter(funding_round=funding_round).order_by("created_at", "id")
+        ]
+        result = QuadraticFundingMathSkill().execute(
+            rows, float(funding_round.matching_pool_tnd), rules_config=funding_round.rules_config or {}
+        )
+        if not result["allocations"]:
+            raise exceptions.ValidationError(
+                {"detail": "No eligible monetary contribution yet: there is nothing to calculate."}
+            )
+        items = [
+            QFProposalAllocationInput(
+                proposal_id=a["proposal_id"],
+                qf_score=Decimal(a["qf_score"]),
+                raw_matching_amount_tnd=Decimal(a["raw_matching_amount_tnd"]),
+                allocated_matching_tnd=Decimal(a["allocated_matching_tnd"]),
+            )
+            for a in result["allocations"]
+        ]
+        results = record_qf_allocations(
+            funding_round_id=funding_round.id,
+            formula_version=result["formula_version"],
+            allocations=items,
+            actor=request.user,
+        )
+        return Response(
+            {
+                "allocations": QFAllocationResultSerializer(results, many=True).data,
+                "n_accepted": result["n_accepted"],
+                "rejected": result["rejected"],
+                "total_allocated_tnd": result["total_allocated_tnd"],
+                "unallocated_tnd": result["unallocated_tnd"],
+            },
             status=status.HTTP_200_OK,
         )
 
@@ -336,7 +410,11 @@ class WorkProjectViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ("create", "update", "partial_update", "destroy"):
             return [IsNationalAdmin()]
-        return [permissions.IsAuthenticated()]
+        if self.action in ("list", "retrieve", "metadata", None):
+            return [permissions.IsAuthenticated()]
+        # Custom @action endpoints keep the permission_classes declared on the action (e.g. reserve,
+        # qf-allocations, calculate-qf); returning IsAuthenticated here would silently drop them.
+        return super().get_permissions()
 
     def get_queryset(self):
         return scope_queryset_to_municipality(

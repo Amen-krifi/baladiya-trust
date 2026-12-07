@@ -51,6 +51,7 @@ from blockchain import (
     TransactionRevertedError,
     TxResult,
 )
+from blockchain.errors import TransactionNotFoundError
 from blockchain.config import LedgerConfig
 from blockchain.commitments import (
     credential_commitment,
@@ -390,8 +391,13 @@ def verify_settlement_record(settlement: SettlementRecord, ledger: LedgerService
                                                 evidence, settlement_salt(settlement.idempotency_key)))
     onchain = ledger.verify_settlement(settlement.commitment_hash)
     receipt = OnChainReceipt.objects.filter(settlement=settlement).first()
-    tx_check = ledger.verify_transaction(receipt.transaction_hash, "TrancheReleased").confirmation_status.value if receipt else None
-    consistent = (recomputed == settlement.commitment_hash and onchain["exists"]
+    tx_check = None
+    if receipt:
+        try:
+            tx_check = ledger.verify_transaction(receipt.transaction_hash, "TrancheReleased").confirmation_status.value
+        except TransactionNotFoundError:
+            tx_check = "NOT_FOUND"  # the stored hash does not exist on this chain: the receipt is not genuine
+    consistent = (recomputed == settlement.commitment_hash and onchain["exists"] and tx_check == "CONFIRMED"
                   and onchain["amount_tnd"] == settlement.approved_amount_tnd
                   and onchain["tranche_id"] == to_hex32(uuid_to_bytes32(settlement.tranche_id)))
     return {"commitment_matches_evidence": recomputed == settlement.commitment_hash, "onchain": onchain,
@@ -530,3 +536,60 @@ __all__ = [
     "revoke_residency_credential", "set_ledger", "verify_residency", "verify_settlement_record",
 ]
 
+
+
+def participate(user, funding_round: FundingRound, proposal, amount_tnd, idempotency_key: str,
+                ledger: LedgerService | None = None) -> Contribution:
+    """A citizen supports a proposal with money, through Person A's rules AND the on-chain nullifier.
+
+    1. The citizen must hold an ACTIVE residency credential that is also valid on-chain (`verify_residency`).
+    2. Person A's `record_idempotent_contribution` applies the round rules (OPEN, time window, municipality,
+       one contribution per citizen per proposal, idempotency key).
+    3. The round-specific nullifier is recorded on-chain. The contract refuses a reused nullifier, so a double
+       vote is refused even if the database were bypassed. A refusal marks the contribution INELIGIBLE.
+    If the chain cannot be reached, everything is rolled back: no contribution is stored without its nullifier.
+    """
+    from apps.api.services import record_idempotent_contribution
+    from apps.budgeting.models import ContributionType
+
+    if user.role != UserRole.COOP_MEMBER:
+        raise IntegrationError("Only citizen accounts (COOP_MEMBER) can support proposals")
+    ledger = ledger or get_ledger()
+    check = verify_residency(user, funding_round.municipality, ledger)
+    if not check["eligible"]:
+        raise IntegrationError(f"Not eligible to take part: {check['reason']}. A national admin must first issue "
+                               "you a residency credential for this municipality.")
+    credential = ResidencyCredentialRef.objects.get(id=check["credential_id"])
+    nullifier = to_hex32(participation_nullifier(voter_secret(_pepper(), user.id), funding_round.id, proposal.id))
+    with transaction.atomic():
+        contribution, created = record_idempotent_contribution(
+            funding_round_id=funding_round.id, proposal_id=proposal.id, actor=user, idempotency_key=idempotency_key,
+            contribution_type=ContributionType.MONETARY_TND, amount_tnd=amount_tnd, support_weight=1,
+            credential_ref_id=credential.id, nullifier_hash=nullifier)
+        if not created:
+            return contribution  # same idempotency key replayed: nothing new to anchor
+        anchor_funding_round(funding_round, ledger)
+        try:
+            result = ledger.record_participation(funding_round.id, credential.credential_commitment_hash, nullifier,
+                                                 proposal.id)
+        except ContractRevertError as exc:
+            if exc.error_name not in INELIGIBLE_REVERTS:
+                raise
+            contribution.eligibility_status = EligibilityStatus.INELIGIBLE
+            contribution.save(update_fields=["eligibility_status"])
+            action = "DUPLICATE_PARTICIPATION" if exc.error_name == "NullifierAlreadyUsed" else "PARTICIPATION_REJECTED"
+            _audit(action, "CONTRIBUTION", contribution.id, funding_round.municipality, user, f"On-chain: {exc}")
+            return contribution
+        _audit("PARTICIPATION_RECORDED", "CONTRIBUTION", contribution.id, funding_round.municipality, user,
+               after={"tx_hash": result.tx_hash, "nullifier": nullifier})
+    return contribution
+
+
+def latest_tranche_approval(tranche: Tranche) -> ApprovalRecord:
+    """The most recent human APPROVED decision on a tranche (what a settlement must point to)."""
+    approval = (ApprovalRecord.objects.filter(target_type=ApprovalTargetType.TRANCHE, target_id=tranche.id,
+                                              decision=ApprovalDecision.APPROVED)
+                .select_related("approver").order_by("-created_at").first())
+    if approval is None:
+        raise IntegrationError("This tranche has no human approval yet: approve it first")
+    return approval

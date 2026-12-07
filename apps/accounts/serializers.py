@@ -47,6 +47,15 @@ class SovereignTokenObtainPairSerializer(TokenObtainPairSerializer):
         return data
 
 
+class PublicMunicipalitySerializer(serializers.ModelSerializer):
+    """Minimal municipality fields for the public sign-up form (no coordinates or budgets)."""
+
+    class Meta:
+        model = Municipality
+        fields = ("id", "name", "governorate")
+        read_only_fields = fields
+
+
 class RegisterSerializer(serializers.ModelSerializer):
     """
     Public citizen registration serializer.

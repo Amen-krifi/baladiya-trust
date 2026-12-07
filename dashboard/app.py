@@ -19,11 +19,11 @@ st.set_page_config(page_title="Baladiya-Trust · Command Center", page_icon="�
                    initial_sidebar_state="expanded")
 
 from dashboard import data, live, state  # noqa: E402
-from dashboard.api import AuthFailed, BackendDown  # noqa: E402
+from dashboard.api import ApiError, AuthFailed, BackendDown, RegistrationFailed  # noqa: E402
 from dashboard.ui import components as ui  # noqa: E402
 from dashboard.ui import theme  # noqa: E402
 from dashboard.views import (  # noqa: E402
-    agent, anomalies, blockchain, budgeting, geo_monitoring, overview, proposals, works,
+    agent, anomalies, blockchain, budgeting, geo_monitoring, overview, proposals, public, review, workspace, works,
 )
 
 ROLE_LABELS = {
@@ -46,25 +46,90 @@ def login_screen():
     with mid:
         online = state.backend_ready()
         ui.html(f'<div style="text-align:center;margin:-4px 0 12px">{ui.pill("Backend online" if online else "Backend offline", "good" if online else "critical", "●")}</div>')
-        with st.form("login"):
-            username = st.text_input("Username", placeholder="e.g. demo-auditor")
-            password = st.text_input("Password", type="password")
-            go = st.form_submit_button("Sign in", type="primary", use_container_width=True)
-        st.caption("Local demo accounts are listed at the top of `dashboard/demo_seed.py`; their password is `DEMO_USER_PASSWORD` in your `.env`.")
-        if go:
-            try:
-                state.sign_in(username.strip(), password)
-            except AuthFailed as exc:
-                st.error(str(exc))
-                return
-            except BackendDown as exc:
-                st.error(str(exc))
-                return
-            if state.role() == "AGENT_SERVICE":
-                state.sign_out()
-                st.error("Service accounts are for machines, not for the dashboard.")
-                return
-            st.rerun()
+        tab_in, tab_up = st.tabs(["Sign in", "Create account"])
+        with tab_in:
+            _sign_in_form()
+        with tab_up:
+            _sign_up_form(online)
+    st.write("")
+    if online:
+        public.render()
+    else:
+        st.info("Public projects will be listed here when the backend is back online.")
+
+
+def _finish_sign_in():
+    """Common checks after a successful login (also used right after sign-up)."""
+    if state.role() == "AGENT_SERVICE":
+        state.sign_out()
+        st.error("Service accounts are for machines, not for the dashboard.")
+        return
+    st.rerun()
+
+
+def _sign_in_form():
+    with st.form("login"):
+        username = st.text_input("Username", placeholder="e.g. demo-auditor")
+        password = st.text_input("Password", type="password")
+        go = st.form_submit_button("Sign in", type="primary", use_container_width=True)
+    st.caption("Local demo accounts are listed at the top of `dashboard/demo_seed.py`; their password is "
+               "`DEMO_USER_PASSWORD` in your `.env`. Accounts you create in the next tab sign in here too.")
+    if go:
+        try:
+            state.sign_in(username.strip(), password)
+        except (AuthFailed, BackendDown) as exc:
+            st.error(str(exc))
+            return
+        _finish_sign_in()
+
+
+def _sign_up_form(online):
+    if not online:
+        st.info("The backend is offline, so new accounts cannot be created right now.")
+        return
+    try:
+        munis = state.public_municipalities()
+    except ApiError as exc:
+        st.error(f"Could not load the municipality list: {exc}")
+        return
+    if not munis:
+        st.info("No active municipality is open for registration yet.")
+        return
+    options = {m["id"]: f'{m["name"]} ({m["governorate"]})' for m in munis}
+    with st.form("signup", clear_on_submit=False):
+        username = st.text_input("Username", key="su_username")
+        email = st.text_input("Email", key="su_email")
+        c1, c2 = st.columns(2)
+        first_name = c1.text_input("First name", key="su_first")
+        last_name = c2.text_input("Last name", key="su_last")
+        municipality = st.selectbox("Municipality", list(options), format_func=options.get, key="su_muni")
+        password = st.text_input("Password", type="password", key="su_pw",
+                                 help="At least 8 characters, not too common, not all digits.")
+        confirm = st.text_input("Confirm password", type="password", key="su_pw2")
+        go = st.form_submit_button("Create account", type="primary", use_container_width=True)
+    st.caption("New accounts are citizen (cooperative member) accounts tied to one municipality. "
+               "Auditor and admin accounts are created by a national admin.")
+    if not go:
+        return
+    username = username.strip()
+    if not username or not email.strip() or not password:
+        st.error("Username, email and password are required.")
+        return
+    if password != confirm:
+        st.error("The two passwords do not match.")
+        return
+    try:
+        state.sign_up(username, email.strip(), password, municipality, first_name.strip(), last_name.strip())
+    except RegistrationFailed as exc:
+        for field, msgs in exc.errors.items():
+            label = field.replace("_", " ").replace("municipality id", "municipality").capitalize()
+            st.error(f"{label}: {' '.join(msgs)}")
+        return
+    except (AuthFailed, BackendDown) as exc:
+        st.error(str(exc))
+        return
+    st.session_state["just_registered"] = True
+    _finish_sign_in()
 
 
 def sidebar():
@@ -169,6 +234,8 @@ if not state.auth():
 else:
     sidebar()
     show_pending_toasts()
+    if st.session_state.pop("just_registered", False):
+        st.toast(f"Welcome, {state.user().get('username', '')}! Your citizen account is ready.", icon="🎉")
     pages = {
         "Command": [st.Page(overview.render, title="Overview", icon="🛰️", url_path="overview", default=True)],
         "Citizens & money": [
@@ -181,7 +248,11 @@ else:
         ],
         "Trust": [st.Page(blockchain.render, title="Blockchain ledger", icon="⛓️", url_path="ledger")],
     }
+    if state.role() == "COOP_MEMBER":
+        pages["Citizens & money"].insert(0, st.Page(workspace.render, title="My workspace", icon="📝",
+                                                    url_path="workspace"))
     if state.is_privileged():
+        pages["Command"].append(st.Page(review.render, title="Review desk", icon="🧑‍⚖️", url_path="review"))
         pages["Trust"] = [
             st.Page(anomalies.render, title="Anomalies", icon="🚨", url_path="anomalies"),
             st.Page(agent.render, title="AI agent", icon="🤖", url_path="agent"),

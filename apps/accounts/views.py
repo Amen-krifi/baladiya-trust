@@ -7,10 +7,12 @@ from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from apps.accounts.serializers import (
     LogoutSerializer,
+    PublicMunicipalitySerializer,
     RegisterSerializer,
     SovereignTokenObtainPairSerializer,
     UserProfileSerializer,
 )
+from apps.governance.models import Municipality
 
 
 class RegisterView(generics.CreateAPIView):
@@ -27,6 +29,21 @@ class RegisterView(generics.CreateAPIView):
             UserProfileSerializer(user).data,
             status=status.HTTP_201_CREATED,
         )
+
+
+class PublicMunicipalityListView(generics.ListAPIView):
+    """GET /api/auth/municipalities/ — Active municipalities a citizen can register in.
+
+    Public on purpose (the sign-up form needs it before anyone is logged in), so it exposes
+    only id, name and governorate: no coordinates, budgets or other data.
+    """
+
+    serializer_class = PublicMunicipalitySerializer
+    permission_classes = [permissions.AllowAny]
+    pagination_class = None
+
+    def get_queryset(self):
+        return Municipality.objects.filter(is_active=True).order_by("governorate", "name")
 
 
 class SovereignTokenObtainPairView(TokenObtainPairView):
