@@ -1,86 +1,93 @@
+"""Telemetry gRPC server: receives inspections and hands them to the processor.
+
+Run from the repository root:   python -m grpc_service.server
+Environment variables (all optional):
+  GRPC_BIND_HOST   address to listen on   (default 127.0.0.1; use 0.0.0.0 in Docker)
+  GRPC_SERVER_PORT port to listen on      (default 50051)
 """
-gRPC Telemetry Ingestion & Urgent Audit Server (proto3 + grpcio)
-Implements TelemetryIngestService defined in protos/tunisovereign.proto.
-"""
+
+import logging
 import os
-import sys
-import time
 from concurrent import futures
+
 import grpc
 
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from agent.langgraph_agent import run_sovereign_agent_loop
+from grpc_service.backends import InMemoryInspectionSink, InMemoryProjectDirectory
+from grpc_service.generated import telemetry_pb2 as pb
+from grpc_service.generated import telemetry_pb2_grpc as pb_grpc
+from grpc_service.processor import InspectionProcessor
+
+log = logging.getLogger("baladiya.telemetry")
+
+MAX_MESSAGE_BYTES = 64 * 1024  # anything bigger is refused by gRPC itself
 
 
-class TelemetryIngestServicer:
-    """
-    Contract-first binary gRPC servicer for high-frequency Tunisian sensor/cooperative
-    telemetry streams and urgent anomaly-triggered LangGraph audits.
-    """
-
-    def StreamTelemetry(self, request_iterator, context):
-        accepted = 0
-        anomaly_triggered = False
-        thread_id = ""
-
-        for packet in request_iterator:
-            accepted += 1
-            if packet.metric_type == "MOISTURE" and packet.value < 35.0:
-                anomaly_triggered = True
-                thread_id = f"grpc-auto-{packet.node_code}-{accepted}"
-                run_sovereign_agent_loop({
-                    "thread_id": thread_id,
-                    "node_code": packet.node_code,
-                    "darja_input": f"Automated gRPC alert in {packet.governorate}: moisture dropped to {packet.value}%",
-                    "moisture_pct": float(packet.value),
-                    "temp_c": 36.5,
-                    "flow_l_min": 180.0,
-                    "parsed_intent": {},
-                    "anomaly_report": {},
-                    "mcp_allocation": {},
-                    "zk_receipt": {},
-                    "skills_trace": [],
-                    "final_explanation": "",
-                })
-        return {
-            "accepted_count": accepted,
-            "anomaly_triggered": anomaly_triggered,
-            "agent_thread_id": thread_id,
-        }
-
-    def TriggerUrgentAudit(self, request, context):
-        thread_id = f"grpc-urgent-{request.node_code}"
-        res = run_sovereign_agent_loop({
-            "thread_id": thread_id,
-            "node_code": request.node_code,
-            "darja_input": request.reason,
-            "moisture_pct": 27.5,
-            "temp_c": 37.8,
-            "flow_l_min": 185.0,
-            "parsed_intent": {},
-            "anomaly_report": {},
-            "mcp_allocation": {},
-            "zk_receipt": {},
-            "skills_trace": [],
-            "final_explanation": "",
-        })
-        return {
-            "status": "VERIFIED_AND_ANCHORED",
-            "tx_hash": res["zk_receipt"]["tx_hash"],
-        }
+def _log_result(response):
+    # Log IDs and statuses only: never exact coordinates or evidence links.
+    log.info(
+        "event=%s accepted=%s geo=%s code=%s",
+        response.event_id,
+        response.accepted,
+        pb.GeoStatus.Name(response.geo_status),
+        response.error_code or "-",
+    )
 
 
-def serve(port: int = 50051):
-    server = grpc.server(futures.ThreadPoolExecutor(max_workers=8))
-    server.add_insecure_port(f"[::]:{port}")
-    print(f"[TuniSovereign-AI gRPC Server] Listening on port {port} (proto3 binary transport)...")
+class TelemetryServicer(pb_grpc.TelemetryServiceServicer):
+    def __init__(self, processor):
+        self.processor = processor
+
+    def SendInspection(self, request, context):
+        response = self.processor.process(request)
+        _log_result(response)
+        return response
+
+    def StreamInspections(self, request_iterator, context):
+        results = []
+        for msg in request_iterator:
+            response = self.processor.process(msg)
+            _log_result(response)
+            results.append(response)
+        accepted = sum(1 for r in results if r.accepted)
+        return pb.StreamSummary(
+            received_count=len(results),
+            accepted_count=accepted,
+            rejected_count=len(results) - accepted,
+            results=results,
+        )
+
+
+def create_server(processor, host="127.0.0.1", port=0, max_workers=4):
+    """Build (not start) a server. port=0 lets the OS pick a free port."""
+    server = grpc.server(
+        futures.ThreadPoolExecutor(max_workers=max_workers),
+        options=[("grpc.max_receive_message_length", MAX_MESSAGE_BYTES)],
+    )
+    pb_grpc.add_TelemetryServiceServicer_to_server(TelemetryServicer(processor), server)
+    bound_port = server.add_insecure_port(f"{host}:{port}")
+    if bound_port == 0:
+        raise RuntimeError(f"Could not listen on {host}:{port} (already in use?)")
+    return server, bound_port
+
+
+def main():
+    logging.basicConfig(
+        level=os.environ.get("LOG_LEVEL", "INFO"),
+        format="%(asctime)s %(levelname)s %(message)s",
+    )
+    host = os.environ.get("GRPC_BIND_HOST", "127.0.0.1")
+    port = int(os.environ.get("GRPC_SERVER_PORT", "50051"))
+    # Step 8 replaces these in-memory stand-ins with real backend calls.
+    processor = InspectionProcessor(InMemoryProjectDirectory(), InMemoryInspectionSink())
+    server, bound_port = create_server(processor, host, port)
     server.start()
+    log.info("Telemetry gRPC server listening on %s:%s (Ctrl+C to stop)", host, bound_port)
     try:
-        while True:
-            time.sleep(3600)
+        server.wait_for_termination()
     except KeyboardInterrupt:
-        server.stop(0)
+        log.info("Stopping...")
+        server.stop(grace=3).wait()
 
 
 if __name__ == "__main__":
-    serve()
+    main()
