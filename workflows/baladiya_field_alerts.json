@@ -1,0 +1,182 @@
+{
+  "id": "BaladiyaAlerts01",
+  "name": "Baladiya-Trust · Field alerts (needs a human)",
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Tunis"
+  },
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "baladiya-events",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "name": "Event from Baladiya backend",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "6b1f3c3e-2f43-4a5e-9d4b-1a2b3c4d5e01"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Checks the shared secret, then decides whether a human must look at this event.\n// Wording rule: \"outside the radius\" means \"please check\", never \"fraud\".\nconst expected = $env.BALADIYA_N8N_SECRET || '';\nconst out = [];\nfor (const item of $input.all()) {\n  const headers = item.json.headers || {};\n  const event = item.json.body || {};\n  if (!expected || headers['x-baladiya-secret'] !== expected) {\n    out.push({ json: { route: 0, accepted: false, reason: 'missing or wrong X-Baladiya-Secret header' } });\n    continue;\n  }\n  const p = event.payload || {};\n  const ctx = event.context || {};\n  const where = [ctx.project, ctx.municipality].filter(Boolean).join(' · ') || 'Baladiya-Trust';\n  const base = {\n    accepted: true, event_type: event.event_type, entity_id: event.entity_id,\n    municipality: ctx.municipality || null, project: ctx.project || null, emitted_at: event.emitted_at,\n  };\n  let alert = null;\n  if (event.event_type === 'INSPECTION_RECORDED' && p.within_worksite_radius === false) {\n    const metres = Math.round(Number(p.distance_to_worksite_m) || 0);\n    alert = {\n      level: 'review',\n      title_en: 'Field report outside the worksite radius',\n      title_fr: 'Rapport de terrain hors du périmètre du chantier',\n      detail_en: `${where}: taken ${metres} m from the worksite centre. A human should check it; this is not an accusation.`,\n      detail_fr: `${where} : pris à ${metres} m du centre du chantier. Une vérification humaine est nécessaire ; ce n'est pas une accusation.`,\n    };\n  } else if (event.event_type === 'ANOMALY_RECORDED' && ['HIGH', 'CRITICAL'].includes(p.severity)) {\n    const kind = String(p.anomaly_type || 'anomaly').replace(/_/g, ' ').toLowerCase();\n    alert = {\n      level: p.severity === 'CRITICAL' ? 'urgent' : 'review',\n      title_en: `Anomaly flagged (${p.severity.toLowerCase()})`,\n      title_fr: `Anomalie signalée (${p.severity === 'CRITICAL' ? 'critique' : 'élevée'})`,\n      detail_en: `${where}: ${kind}. The AI flags, a human decides.`,\n      detail_fr: `${where} : ${kind}. L'IA signale, un humain décide.`,\n    };\n  } else if (event.event_type === 'SETTLEMENT_RECEIPT_UPDATED'\n             && ['SETTLEMENT_FAILED', 'SETTLEMENT_REVERTED', 'CHAIN_UNAVAILABLE'].includes(p.status)) {\n    const status = String(p.status).replace('SETTLEMENT_', '').replace(/_/g, ' ').toLowerCase();\n    alert = {\n      level: 'urgent',\n      title_en: 'On-chain payment needs attention',\n      title_fr: 'Paiement on-chain à vérifier',\n      detail_en: `${where}: settlement ${status}. Nothing is marked as paid until the chain confirms.`,\n      detail_fr: `${where} : règlement ${status}. Rien n'est marqué payé avant la confirmation on-chain.`,\n    };\n  }\n  if (alert) {\n    out.push({ json: { route: 1, ...base, needs_human: true, ...alert,\n      email_subject: `[Baladiya-Trust] ${alert.title_fr} / ${alert.title_en}`,\n      email_text: `${alert.detail_fr}\\n\\n${alert.detail_en}\\n\\nRéf. ${event.event_type} ${event.entity_id}` } });\n  } else {\n    out.push({ json: { route: 2, ...base, needs_human: false } });\n  }\n}\nreturn out;"
+      },
+      "name": "Check secret and decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 3,
+        "output": "={{ $json.route }}"
+      },
+      "name": "Route",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ accepted: false, reason: $json.reason }) }}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "name": "Refuse (401)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        760,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "alerts@baladiya-trust.local",
+        "toEmail": "auditors@baladiya-trust.local",
+        "subject": "={{ $json.email_subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.email_text }}",
+        "options": {}
+      },
+      "name": "Email the auditors",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        760,
+        300
+      ],
+      "disabled": true,
+      "notes": "Switched off until an SMTP account is added in n8n (Credentials → SMTP). Then enable this node and set the auditors' address.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "name": "Answer: alert written",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "name": "Answer: logged, no alert",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        760,
+        500
+      ]
+    }
+  ],
+  "connections": {
+    "Event from Baladiya backend": {
+      "main": [
+        [
+          {
+            "node": "Check secret and decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check secret and decide": {
+      "main": [
+        [
+          {
+            "node": "Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route": {
+      "main": [
+        [
+          {
+            "node": "Refuse (401)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Email the auditors",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Answer: logged, no alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email the auditors": {
+      "main": [
+        [
+          {
+            "node": "Answer: alert written",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {}
+}

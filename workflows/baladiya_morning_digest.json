@@ -1,0 +1,193 @@
+{
+  "id": "BaladiyaDigest01",
+  "name": "Baladiya-Trust · Morning digest",
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Tunis"
+  },
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 7
+            }
+          ]
+        }
+      },
+      "name": "Every day at 07:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {},
+      "name": "Run now (demo)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.BACKEND_API_URL }}/api/auth/login/",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ username: $env.N8N_BACKEND_USERNAME, password: $env.N8N_BACKEND_PASSWORD }) }}",
+        "options": {}
+      },
+      "name": "Sign in (read-only)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.BACKEND_API_URL }}/api/v1/inspections/?review_status=FLAGGED",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "={{ JSON.stringify({ Authorization: 'Bearer ' + $('Sign in (read-only)').first().json.access }) }}",
+        "options": {}
+      },
+      "name": "Flagged field reports",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.BACKEND_API_URL }}/api/v1/anomalies/?review_status=OPEN",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "={{ JSON.stringify({ Authorization: 'Bearer ' + $('Sign in (read-only)').first().json.access }) }}",
+        "options": {}
+      },
+      "name": "Open anomalies",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Builds the morning summary from the two API answers (counts come from the API, nothing is recalculated).\nconst flagged = $('Flagged field reports').first().json;\nconst anomalies = $('Open anomalies').first().json;\nconst day = new Date().toLocaleDateString('fr-TN', { timeZone: 'Africa/Tunis', day: '2-digit', month: 'long', year: 'numeric' });\nconst reportLines = (flagged.results || []).slice(0, 5).map(r =>\n  `• ${Math.round(Number(r.distance_to_worksite_m) || 0)} m du centre · avancement ${r.progress_percentage}% · ${String(r.captured_at).slice(0, 16).replace('T', ' ')}`);\nconst anomalyLines = (anomalies.results || []).slice(0, 5).map(a =>\n  `• ${a.severity} · ${String(a.anomaly_type).replace(/_/g, ' ').toLowerCase()} · score ${Number(a.score).toFixed(2)}`);\nconst nReports = flagged.count ?? (flagged.results || []).length;\nconst nAnomalies = anomalies.count ?? (anomalies.results || []).length;\nconst text = [\n  `Baladiya-Trust · résumé du ${day}`,\n  '',\n  `${nReports} rapport(s) de terrain hors périmètre à vérifier (field reports to check)`,\n  ...reportLines,\n  '',\n  `${nAnomalies} anomalie(s) ouverte(s) (open anomalies)`,\n  ...anomalyLines,\n  '',\n  \"Rappel : un signalement est une question, pas un verdict. / A flag is a question, not a verdict.\",\n].join('\\n');\nreturn [{ json: { flagged_reports: nReports, open_anomalies: nAnomalies,\n                  email_subject: `[Baladiya-Trust] Résumé du ${day}`, email_text: text } }];"
+      },
+      "name": "Write the digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "digest@baladiya-trust.local",
+        "toEmail": "auditors@baladiya-trust.local",
+        "subject": "={{ $json.email_subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.email_text }}",
+        "options": {}
+      },
+      "name": "Email the digest",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1200,
+        300
+      ],
+      "disabled": true,
+      "notes": "Switched off until an SMTP account is added in n8n (Credentials → SMTP). Then enable this node and set the auditors' address.",
+      "notesInFlow": true
+    }
+  ],
+  "connections": {
+    "Every day at 07:00": {
+      "main": [
+        [
+          {
+            "node": "Sign in (read-only)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (demo)": {
+      "main": [
+        [
+          {
+            "node": "Sign in (read-only)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign in (read-only)": {
+      "main": [
+        [
+          {
+            "node": "Flagged field reports",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Flagged field reports": {
+      "main": [
+        [
+          {
+            "node": "Open anomalies",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Open anomalies": {
+      "main": [
+        [
+          {
+            "node": "Write the digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write the digest": {
+      "main": [
+        [
+          {
+            "node": "Email the digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {}
+}

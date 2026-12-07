@@ -149,7 +149,10 @@ if CHANNEL_REDIS_URL and DJANGO_ENV != "test":
         "default": {
             "BACKEND": "channels_redis.core.RedisChannelLayer",
             "CONFIG": {
-                "hosts": [CHANNEL_REDIS_URL],
+                # redis-py 8 reads with a 5 s socket timeout by default, the same as
+                # channels_redis' 5 s blocking pop: idle WebSockets then crash with
+                # "Timeout reading from redis" (close 1011). Give reads more room.
+                "hosts": [{"address": CHANNEL_REDIS_URL, "socket_timeout": 15}],
             },
         }
     }

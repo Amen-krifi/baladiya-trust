@@ -1,0 +1,55 @@
+syntax = "proto3";
+
+package baladiya.telemetry;
+
+// Result of the geographic check (Task B of the guide).
+enum GeoStatus {
+  GEO_STATUS_UNSPECIFIED = 0;
+  GEO_VERIFIED = 1;
+  GEO_OUTSIDE_RADIUS = 2;
+  GEO_UNCERTAIN = 3;
+  GEO_INVALID = 4;
+}
+
+service TelemetryService {
+  // One inspection in, one answer out.
+  rpc SendInspection (InspectionTelemetry) returns (InspectionResponse);
+  // Many inspections in one open connection, one summary out.
+  rpc StreamInspections (stream InspectionTelemetry) returns (StreamSummary);
+}
+
+// Mirrors InspectionPacketInput of the backend (apps/integrations/contracts.py).
+message InspectionTelemetry {
+  string event_id = 1;              // UUID, idempotency key
+  string municipality_id = 2;       // UUID
+  string project_id = 3;            // UUID
+  string milestone_id = 4;          // UUID
+  string inspector_service_id = 5;  // who/what sent it
+  int64 captured_at_unix = 6;       // seconds since 1970-01-01 UTC
+  double latitude = 7;
+  double longitude = 8;
+  optional double gps_accuracy_m = 9;  // metres, may be absent
+  int32 progress_percentage = 10;   // 0..100
+  string evidence_ref = 11;
+  string evidence_hash = 12;
+}
+
+message InspectionResponse {
+  bool accepted = 1;
+  string event_id = 2;
+  string inspection_id = 3;         // set by the backend when stored
+  GeoStatus geo_status = 4;
+  double distance_to_site_m = 5;
+  bool within_worksite_radius = 6;
+  string review_status = 7;         // e.g. PENDING_REVIEW
+  bool created = 8;                 // false = this event_id was already stored
+  string error_code = 9;            // empty when accepted
+  string message = 10;
+}
+
+message StreamSummary {
+  int32 received_count = 1;
+  int32 accepted_count = 2;
+  int32 rejected_count = 3;
+  repeated InspectionResponse results = 4;  // one entry per inspection
+}

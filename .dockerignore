@@ -1,0 +1,14 @@
+# Keep secrets and local-only folders out of every image.
+# Compose passes .env to containers at run time (env_file), so it must never be baked in.
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+.git/
+.claude/
+.pytest_cache/
+**/__pycache__/
+**/*.pyc
+media/
+staticfiles/

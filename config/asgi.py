@@ -16,6 +16,7 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 
 django_asgi_app = get_asgi_application()
 
+from apps.realtime.auth import JwtAuthMiddleware  # noqa: E402
 from apps.realtime.consumers import MunicipalEventsConsumer  # noqa: E402
 
 websocket_urlpatterns: list = [
@@ -28,6 +29,7 @@ websocket_urlpatterns: list = [
 application = ProtocolTypeRouter(
     {
         "http": django_asgi_app,
-        "websocket": AuthMiddlewareStack(URLRouter(websocket_urlpatterns)),
+        # Session cookie first, then a JWT bearer header (dashboard) overrides it if present.
+        "websocket": AuthMiddlewareStack(JwtAuthMiddleware(URLRouter(websocket_urlpatterns))),
     }
 )
