@@ -5,6 +5,8 @@ Run from the repository root (the gRPC server must be running):
   python -m simulator.inspection_simulator                      all edge-case scenarios
   python -m simulator.inspection_simulator --scenarios outside_radius repeated_submission
   python -m simulator.inspection_simulator --realistic 20 --delay 0.5
+  Against the real backend (worksite coordinates are mandatory there, so that case cannot exist):
+  python -m simulator.inspection_simulator --exclude unconfigured_project
 
 Every scenario states what the server SHOULD answer, so a run ends with a
 PASS/FAIL table and a non-zero exit code if anything behaves differently.
@@ -168,15 +170,17 @@ def run_scenario(target, scenario, connect_timeout=3.0):
     return not problems, problems
 
 
-def run_scenarios(target, names=None):
+def run_scenarios(target, names=None, exclude=None):
     """Run the chosen scenarios (all by default). Returns a list of results."""
     scenarios = build_scenarios()
+    known = {s.name for s in scenarios}
+    unknown = [n for n in (names or []) + (exclude or []) if n not in known]
+    if unknown:
+        raise ValueError("Unknown scenario(s): " + ", ".join(unknown))
     if names:
-        known = {s.name for s in scenarios}
-        unknown = [n for n in names if n not in known]
-        if unknown:
-            raise ValueError("Unknown scenario(s): " + ", ".join(unknown))
         scenarios = [s for s in scenarios if s.name in names]
+    if exclude:
+        scenarios = [s for s in scenarios if s.name not in exclude]
     results = []
     for scenario in scenarios:
         ok, problems = run_scenario(target, scenario)
@@ -203,6 +207,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Fake field inspector.")
     parser.add_argument("--list", action="store_true", help="list scenarios and exit")
     parser.add_argument("--scenarios", nargs="+", metavar="NAME", help="run only these")
+    parser.add_argument("--exclude", nargs="+", metavar="NAME", help="skip these scenarios")
     parser.add_argument("--realistic", type=int, metavar="N", help="send N realistic inspections")
     parser.add_argument("--delay", type=float, default=0.0, help="seconds between realistic sends")
     args = parser.parse_args(argv)
@@ -217,7 +222,7 @@ def main(argv=None):
         if args.realistic:
             run_realistic(target, args.realistic, args.delay)
             return 0
-        results = run_scenarios(target, args.scenarios)
+        results = run_scenarios(target, args.scenarios, args.exclude)
     except client.ServerUnreachable as exc:
         print(exc, file=sys.stderr)
         return 2

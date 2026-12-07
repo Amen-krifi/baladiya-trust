@@ -1,8 +1,8 @@
 """Stand-ins for Person A's backend, so the gRPC slice can work on its own.
 
-Step 8 will add real implementations that call the Django REST API.
+The real implementations that call the Django REST API live in http_backend.py.
 The processor only depends on the two small interfaces below
-(get_project / submit), so swapping them will not change its code.
+(get_project / submit), so either pair can be plugged in.
 """
 
 import uuid
@@ -21,6 +21,15 @@ SAMPLE_RADIUS_M = 500.0
 
 class BackendUnavailable(Exception):
     """The backend could not be reached."""
+
+
+class BackendRejected(Exception):
+    """The backend answered, but refused this inspection (e.g. HTTP 400/403/409)."""
+
+    def __init__(self, status_code, detail):
+        super().__init__(f"Backend refused the inspection (HTTP {status_code}): {detail}")
+        self.status_code = status_code
+        self.detail = detail
 
 
 @dataclass(frozen=True)

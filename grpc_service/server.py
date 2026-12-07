@@ -4,6 +4,10 @@ Run from the repository root:   python -m grpc_service.server
 Environment variables (all optional):
   GRPC_BIND_HOST   address to listen on   (default 127.0.0.1; use 0.0.0.0 in Docker)
   GRPC_SERVER_PORT port to listen on      (default 50051)
+  TELEMETRY_BACKEND      memory (default, stand-ins) or http (Person A's real API)
+  BACKEND_API_URL        backend address for http mode (default http://localhost:8000)
+  GRPC_BACKEND_USERNAME  service account (default grpc-telemetry)
+  GRPC_BACKEND_PASSWORD  its password (required for http mode; never hard-code it)
 """
 
 import logging
@@ -12,9 +16,19 @@ from concurrent import futures
 
 import grpc
 
-from grpc_service.backends import InMemoryInspectionSink, InMemoryProjectDirectory
+from grpc_service.backends import (
+    BackendUnavailable,
+    InMemoryInspectionSink,
+    InMemoryProjectDirectory,
+)
 from grpc_service.generated import telemetry_pb2 as pb
 from grpc_service.generated import telemetry_pb2_grpc as pb_grpc
+from grpc_service.http_backend import (
+    BackendAuthError,
+    BackendClient,
+    HttpInspectionSink,
+    HttpProjectDirectory,
+)
 from grpc_service.processor import InspectionProcessor
 
 log = logging.getLogger("baladiya.telemetry")
@@ -70,6 +84,27 @@ def create_server(processor, host="127.0.0.1", port=0, max_workers=4):
     return server, bound_port
 
 
+def build_processor_from_env(env):
+    """TELEMETRY_BACKEND=memory (default) uses stand-ins; =http uses the real backend."""
+    mode = env.get("TELEMETRY_BACKEND", "memory").lower()
+    if mode == "memory":
+        log.info("Using in-memory stand-in backend (TELEMETRY_BACKEND=memory)")
+        return InspectionProcessor(InMemoryProjectDirectory(), InMemoryInspectionSink())
+    if mode != "http":
+        raise ValueError(f"TELEMETRY_BACKEND must be 'memory' or 'http', not {mode!r}")
+    password = env.get("GRPC_BACKEND_PASSWORD")
+    if not password:
+        raise ValueError("TELEMETRY_BACKEND=http needs GRPC_BACKEND_PASSWORD to be set")
+    client = BackendClient(
+        base_url=env.get("BACKEND_API_URL", "http://localhost:8000"),
+        username=env.get("GRPC_BACKEND_USERNAME", "grpc-telemetry"),
+        password=password,
+    )
+    client.login()  # fail fast at startup if the account is wrong or the backend is down
+    log.info("Using real backend at %s", client.base_url)
+    return InspectionProcessor(HttpProjectDirectory(client), HttpInspectionSink(client))
+
+
 def main():
     logging.basicConfig(
         level=os.environ.get("LOG_LEVEL", "INFO"),
@@ -77,8 +112,11 @@ def main():
     )
     host = os.environ.get("GRPC_BIND_HOST", "127.0.0.1")
     port = int(os.environ.get("GRPC_SERVER_PORT", "50051"))
-    # Step 8 replaces these in-memory stand-ins with real backend calls.
-    processor = InspectionProcessor(InMemoryProjectDirectory(), InMemoryInspectionSink())
+    try:
+        processor = build_processor_from_env(os.environ)
+    except (BackendAuthError, BackendUnavailable, ValueError) as exc:
+        log.error("Cannot start: %s", exc)
+        raise SystemExit(1)
     server, bound_port = create_server(processor, host, port)
     server.start()
     log.info("Telemetry gRPC server listening on %s:%s (Ctrl+C to stop)", host, bound_port)

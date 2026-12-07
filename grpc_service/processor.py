@@ -10,7 +10,7 @@ import time
 import uuid
 
 from grpc_service import geo
-from grpc_service.backends import BackendUnavailable
+from grpc_service.backends import BackendRejected, BackendUnavailable
 from grpc_service.generated import telemetry_pb2 as pb
 
 log = logging.getLogger("baladiya.telemetry")
@@ -94,6 +94,10 @@ class InspectionProcessor:
             stored = self.sink.submit(msg)
         except BackendUnavailable:
             return self._reject(msg, "BACKEND_UNAVAILABLE", "Backend unreachable.")
+        except BackendRejected as exc:
+            return self._reject(
+                msg, "BACKEND_REJECTED", str(exc), geo_status=result.status
+            )
 
         # 5. Answer. Outside / uncertain are ACCEPTED but flagged for a human.
         if not stored.created:
