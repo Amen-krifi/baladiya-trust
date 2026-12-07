@@ -7,6 +7,7 @@ import streamlit as st
 
 from dashboard import data
 from dashboard.api import AuthFailed, BackendDown, DashboardApi, TokenExpired
+from dashboard.live import LiveFeed
 
 BACKEND_URL = os.environ.get("BACKEND_API_URL", "http://localhost:8000")
 CACHE_SECONDS = 20
@@ -68,9 +69,23 @@ def sign_in(username, password):
 
 
 def sign_out():
-    for key in ("auth", "scope"):
+    feed = st.session_state.get("live_feed")
+    if feed is not None:
+        feed.stop()
+    for key in ("auth", "scope", "live_feed", "live_key", "live_seen", "live_recent", "live_toasts"):
         st.session_state.pop(key, None)
     st.cache_data.clear()
+
+
+def renew_token():
+    """Swap the expired access token for a new one; sign out if the refresh token is dead too."""
+    a = auth()
+    try:
+        a["access"], a["refresh"] = api().refresh(a["refresh"])
+    except AuthFailed:
+        sign_out()
+        st.warning("Your session expired. Please sign in again.")
+        st.rerun()
 
 
 def load(name):
@@ -80,12 +95,7 @@ def load(name):
     try:
         rows = _fetch(path, a["access"])
     except TokenExpired:
-        try:
-            a["access"], a["refresh"] = api().refresh(a["refresh"])
-        except AuthFailed:
-            sign_out()
-            st.warning("Your session expired. Please sign in again.")
-            st.rerun()
+        renew_token()
         rows = _fetch(path, a["access"])
     except BackendDown as exc:
         st.error(f"⚠ {exc} Showing nothing rather than stale data.")
@@ -120,3 +130,37 @@ def scope_label():
 
 def empty_frame():
     return pd.DataFrame()
+
+
+# ---- live updates ------------------------------------------------------------------------
+def live_feed():
+    """The session's LiveFeed for the municipalities in scope (started or restarted as needed)."""
+    a = auth()
+    if not a:
+        return None
+    scope = st.session_state.get("scope")
+    if scope:
+        ids = [scope]
+    else:
+        munis = load("municipalities")
+        ids = sorted(munis["id"]) if not munis.empty else []
+    if not ids:
+        return None
+    key = (user().get("username"), tuple(ids))
+    feed = st.session_state.get("live_feed")
+    if feed is not None and (st.session_state.get("live_key") != key or not feed.running):
+        feed.stop()
+        feed = None
+    if feed is None:
+        feed = LiveFeed(BACKEND_URL, ids, a["access"]).start()
+        st.session_state["live_feed"] = feed
+        st.session_state["live_key"] = key
+        st.session_state["live_seen"] = 0
+    else:
+        feed.set_token(a["access"])
+    return feed
+
+
+def refresh_data():
+    """Drop cached API answers so the next run shows fresh numbers."""
+    _fetch.clear()

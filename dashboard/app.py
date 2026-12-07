@@ -12,12 +12,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
 st.set_page_config(page_title="Baladiya-Trust · Command Center", page_icon="🏛️", layout="wide",
                    initial_sidebar_state="expanded")
 
-from dashboard import state  # noqa: E402
+from dashboard import data, live, state  # noqa: E402
 from dashboard.api import AuthFailed, BackendDown  # noqa: E402
 from dashboard.ui import components as ui  # noqa: E402
 from dashboard.ui import theme  # noqa: E402
@@ -100,11 +101,74 @@ def sidebar():
             state.sign_out()
             st.rerun()
 
+        st.write("")
+        st.toggle("Update pages on new events", value=True, key="live_autorefresh",
+                  help="When something happens in the field, the numbers on this page refresh by themselves.")
+        live_panel()
+
+
+LIVE_STATES = {  # feed status -> (dot class, words)
+    live.LIVE: ("", "Live"),
+    live.CONNECTING: ("wait", "Connecting…"),
+    live.RETRYING: ("wait", "Reconnecting…"),
+    live.DENIED: ("wait", "Renewing sign-in…"),
+    live.STOPPED: ("off", "Paused"),
+}
+
+
+@st.fragment(run_every=3)
+def live_panel():
+    """Sidebar ticker: polls the background WebSocket listener every 3 s."""
+    feed = state.live_feed()
+    if feed is None:
+        return
+    status = feed.status()
+    if status == live.DENIED:
+        state.renew_token()  # the access token expired: get a new one, the listener reconnects
+        feed.set_token(state.auth()["access"])
+
+    titles = state.names(state.load("projects"))
+    new = feed.poll(st.session_state.get("live_seen", 0))
+    if new:
+        st.session_state["live_seen"] = new[-1][0]
+        recent = st.session_state.get("live_recent", []) + [e for _, e in new]
+        st.session_state["live_recent"] = recent[-5:]
+        toasts = [live.describe(e, titles) for _, e in new[-3:]]
+        if st.session_state.get("live_autorefresh", True):
+            st.session_state["live_toasts"] = toasts
+            st.session_state["live_fresh"] = len(new)
+            state.refresh_data()
+            st.rerun(scope="app")
+        for icon, _, title, _ in toasts:
+            st.toast(title, icon=icon if icon != "•" else "🔔")
+
+    dot, words = LIVE_STATES.get(status, ("off", status))
+    count = len(feed.municipality_ids)
+    rows = ""
+    # Highlight the events that just arrived (after an auto-refresh they were counted before the rerun).
+    fresh = len(new) if new else st.session_state.pop("live_fresh", 0)
+    for i, event in enumerate(reversed(st.session_state.get("live_recent", []))):
+        icon, kind, title, detail = live.describe(event, titles)
+        when = data.time_ago(pd.Timestamp(event.get("_received_at", 0), unit="s", tz="UTC"))
+        item = ui.feed_item(icon, theme.kind_color(kind), title, f"{detail} · {when}" if detail else when)
+        rows += f'<div class="bt-new">{item}</div>' if i < fresh else item
+    if not rows:
+        rows = '<div class="quiet">Waiting for activity… new field reports, proposals and flags appear here.</div>'
+    ui.html(f'<div class="bt-livebox"><div class="hd"><span class="bt-live {dot}"></span>{ui.e(words)}'
+            f'<small>{count} municipalit{"y" if count == 1 else "ies"}</small></div>{rows}</div>')
+
+
+def show_pending_toasts():
+    """Toasts queued by the live panel just before it refreshed the whole page."""
+    for icon, _, title, _ in st.session_state.pop("live_toasts", []):
+        st.toast(title, icon=icon if icon != "•" else "🔔")
+
 
 if not state.auth():
     login_screen()
 else:
     sidebar()
+    show_pending_toasts()
     pages = {
         "Command": [st.Page(overview.render, title="Overview", icon="🛰️", url_path="overview", default=True)],
         "Citizens & money": [

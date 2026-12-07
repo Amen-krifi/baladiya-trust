@@ -37,3 +37,4 @@ scikit-learn==1.9.1
 streamlit==1.68.0
 plotly==7.2.0
 requests==2.34.2
+websockets==17.4

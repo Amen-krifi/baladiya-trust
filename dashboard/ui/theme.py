@@ -122,6 +122,19 @@ h1, h2, h3 {{ letter-spacing: -0.02em; }}
 }}
 .bt-live {{ width: 8px; height: 8px; border-radius: 50%; background: {GOOD}; box-shadow: 0 0 0 0 rgba(10,172,35,.7); animation: btpulse 1.8s infinite; }}
 .bt-live.off {{ background: {CRITICAL}; animation: none; }}
+.bt-live.wait {{ background: {WARNING}; animation: none; }}
+
+/* ---------- live panel (sidebar) ---------- */
+.bt-livebox {{ background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px 6px; margin-top: 6px; }}
+.bt-livebox .hd {{ display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-2); font-weight: 600; margin-bottom: 4px; }}
+.bt-livebox .hd small {{ margin-left: auto; color: var(--ink-3); font-weight: 500; }}
+.bt-livebox .bt-feed {{ padding: 7px 0; gap: 9px; align-items: flex-start; }}
+.bt-livebox .bt-dot {{ width: 24px; height: 24px; border-radius: 8px; font-size: 12px; }}
+.bt-livebox .bt-feed .t {{ font-size: 12.5px; line-height: 1.3; }}
+.bt-livebox .bt-feed .m {{ font-size: 11.5px; line-height: 1.3; }}
+.bt-livebox .quiet {{ color: var(--ink-3); font-size: 12px; padding: 6px 0 8px; }}
+.bt-new {{ animation: btarrive 2.4s ease-out; border-radius: 8px; }}
+@keyframes btarrive {{ 0% {{ background: rgba(51,140,237,.28); transform: translateX(-4px); }} 100% {{ background: transparent; transform: none; }} }}
 @keyframes btpulse {{ 0% {{ box-shadow: 0 0 0 0 rgba(10,172,35,.6); }} 70% {{ box-shadow: 0 0 0 9px rgba(10,172,35,0); }} 100% {{ box-shadow: 0 0 0 0 rgba(10,172,35,0); }} }}
 
 /* ---------- KPI tiles ---------- */
