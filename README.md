@@ -67,6 +67,13 @@ docker compose up --build -d
 docker compose ps
 ```
 
+Person D's part (gRPC telemetry, command center, live updates, n8n); see [`docs/person-d-guide.md`](docs/person-d-guide.md):
+```powershell
+docker compose --profile ui up -d --build                    # + dashboard on http://localhost:8501
+docker compose run --rm simulator --realistic 6 --delay 4    # fake field reports over gRPC
+```
+n8n (alerts and the morning digest) runs on http://localhost:5678.
+
 Useful service commands:
 - **PostgreSQL (`psql`):** `docker compose exec db psql -U baladiya_user -d baladiya_trust`
 - **Backend Logs:** `docker compose logs -f backend`
@@ -96,3 +103,5 @@ Useful service commands:
 - [`docs/starter-template-alignment.md`](docs/starter-template-alignment.md) — Track 01 starter template → Track 04 mapping
 - [`docs/person-b-ai-mcp-ml.md`](docs/person-b-ai-mcp-ml.md) — Person B: LangGraph agent, BaladiyaTreasuryMCP, Track 4 skills, ML detectors, how to run and test
 - [`docs/person-b-defense.md`](docs/person-b-defense.md) — Person B: pitch, design decisions, likely questions, limitations
+- [`docs/person-d-guide.md`](docs/person-d-guide.md) — Person D: run the telemetry, dashboard, live updates and n8n; demo script
+- [`docs/person-d-defense.md`](docs/person-d-defense.md) — Person D: pitch, design decisions, likely questions, limitations

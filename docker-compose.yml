@@ -96,6 +96,47 @@ services:
     profiles:
       - ui
 
+  # Person D: field telemetry. The gRPC server validates each inspection and stores it
+  # through the REST API as the grpc-telemetry service account (password in .env).
+  grpc-telemetry:
+    build:
+      context: .
+      dockerfile: grpc_service/Dockerfile
+    image: baladiya-trust-telemetry
+    restart: unless-stopped
+    environment:
+      TELEMETRY_BACKEND: http
+      BACKEND_API_URL: http://backend:8000
+      GRPC_BACKEND_USERNAME: ${GRPC_BACKEND_USERNAME:-grpc-telemetry}
+      GRPC_BACKEND_PASSWORD: ${GRPC_BACKEND_PASSWORD:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "50051:50051"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 50051), 2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  # Fake field inspector for demos (not started by `up`):
+  #   docker compose run --rm simulator --realistic 10 --delay 3
+  #   docker compose run --rm simulator --exclude unconfigured_project
+  simulator:
+    image: baladiya-trust-telemetry
+    entrypoint: ["python", "-m", "simulator.inspection_simulator"]
+    command: ["--realistic", "10", "--delay", "3"]
+    environment:
+      GRPC_SERVER_HOST: grpc-telemetry
+      GRPC_SERVER_PORT: 50051
+    depends_on:
+      grpc-telemetry:
+        condition: service_healthy
+    profiles:
+      - demo
+
   # Person D: alerts and the morning digest. Workflows in ./workflows are imported
   # (and switched on) at every start; edit them in the n8n UI, then export them back here.
   n8n-boundary:

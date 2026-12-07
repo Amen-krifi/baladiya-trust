@@ -93,5 +93,17 @@ def test_compose_wiring():
     assert "./workflows:/workflows:ro" in COMPOSE
     assert "BALADIYA_N8N_SECRET: ${N8N_WEBHOOK_SECRET:-}" in COMPOSE
     example = (ROOT / ".env.example").read_text(encoding="utf-8")
-    for key in ("N8N_WEBHOOK_SECRET=", "N8N_BACKEND_USERNAME=", "N8N_BACKEND_PASSWORD="):
+    for key in ("N8N_WEBHOOK_SECRET=", "N8N_BACKEND_USERNAME=", "N8N_BACKEND_PASSWORD=",
+                "GRPC_BACKEND_USERNAME=", "GRPC_BACKEND_PASSWORD="):
         assert key in example
+
+
+def test_telemetry_services_and_image_hygiene():
+    assert "dockerfile: grpc_service/Dockerfile" in COMPOSE
+    assert "GRPC_BACKEND_PASSWORD: ${GRPC_BACKEND_PASSWORD:-}" in COMPOSE  # from .env, never hard-coded
+    assert "entrypoint: [\"python\", \"-m\", \"simulator.inspection_simulator\"]" in COMPOSE
+    dockerfile = (ROOT / "grpc_service" / "Dockerfile").read_text(encoding="utf-8")
+    assert "USER appuser" in dockerfile and "grpc_service/requirements.txt" in dockerfile
+    ignored = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+    for entry in (".env", ".venv/", ".git/"):
+        assert entry in ignored  # secrets and local folders never go into an image
