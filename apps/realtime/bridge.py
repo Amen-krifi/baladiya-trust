@@ -9,8 +9,9 @@ Two sources feed the live dashboard:
    Inspections come only from this hook, so the service-layer
    ``INSPECTION_RECORDED`` event is skipped to avoid sending it twice.
 
-Events are sent after the database transaction commits, so a rolled-back write
-never reaches a screen. A Redis problem is logged and never breaks the write.
+Each event goes to the WebSocket groups and, when configured, to n8n
+(``apps/realtime/n8n.py``). Events are sent after the database transaction
+commits, so a rolled-back write never reaches a screen or an alert. A Redis problem is logged and never breaks the write.
 Inspection events carry no coordinates: positions stay behind the REST API's
 role checks.
 """
@@ -23,6 +24,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.integrations.contracts import DomainEventDTO, sanitize_non_pii_dict
+from apps.realtime import n8n
 
 logger = logging.getLogger("baladiya.realtime")
 
@@ -50,11 +52,20 @@ def send_to_group(event: DomainEventDTO) -> bool:
     return True
 
 
+def deliver(event: DomainEventDTO) -> None:
+    """Hand one committed event to every output: dashboards (WebSocket groups) and n8n."""
+    send_to_group(event)
+    try:
+        n8n.notify(event)
+    except Exception:  # noqa: BLE001 - alerts are best effort
+        logger.exception("realtime: n8n forwarding failed for %s", event.event_type)
+
+
 def forward_domain_event(event: DomainEventDTO) -> None:
     """Subscriber for ``publish_domain_event``: forward after the transaction commits."""
     if event.event_type == INSPECTION_EVENT:
         return  # sent by the Inspection post_save hook instead (covers every path)
-    transaction.on_commit(lambda: send_to_group(event))
+    transaction.on_commit(lambda: deliver(event))
 
 
 def inspection_event(inspection) -> DomainEventDTO:
@@ -82,4 +93,4 @@ def on_inspection_saved(sender, instance, created, raw=False, **kwargs):
     if not created or raw:
         return
     event = inspection_event(instance)
-    transaction.on_commit(lambda: send_to_group(event))
+    transaction.on_commit(lambda: deliver(event))
