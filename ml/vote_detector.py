@@ -59,13 +59,15 @@ class SybilVoteDetector:
         self.model = IsolationForest(n_estimators=200, contamination=contamination,
                                      random_state=C.IF_RANDOM_STATE)
 
-    def score(self, df: pd.DataFrame) -> pd.DataFrame:
+    def score(self, df: pd.DataFrame, fit_on: pd.DataFrame | None = None) -> pd.DataFrame:
+        """fit_on: optional OTHER contributions to learn "normal" from (held-out evaluation)."""
         d = build_features(df)
         d["rule_sybil_burst"] = (d["is_new_account"] & (d["burst_size"] >= C.SYBIL_MIN_BURST)
                                  & (d["new_account_share"] >= C.NEW_ACCOUNT_SHARE))
         X = d[IF_FEATURES].to_numpy()
-        if len(d) >= 50:
-            self.model.fit(X)
+        X_fit = X if fit_on is None else build_features(fit_on)[IF_FEATURES].to_numpy()
+        if len(X_fit) >= 50:
+            self.model.fit(X_fit)
             d["iforest_score"] = -self.model.decision_function(X)
             # IsolationForest alone may flag old, honest voters; only keep its alarms on NEW accounts
             d["iforest_outlier"] = (self.model.predict(X) == -1) & d["is_new_account"]
