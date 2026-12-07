@@ -10,13 +10,16 @@ Runs once: if the demo data already exists it stops without changing anything.
 Stand-in numbers (QF results, anomalies, agent runs, receipts) imitate what
 Persons B and C will produce, so every dashboard page has something to show.
 
-Demo dashboard logins (local Docker only):
-  demo-admin    / demo-only-2026   NATIONAL_ADMIN   sees every municipality
-  demo-auditor  / demo-only-2026   REGIONAL_AUDITOR Sbeitla only
-  demo-citizen  / demo-only-2026   COOP_MEMBER      Sbeitla, no exact field coordinates
+Demo dashboard logins (local Docker only), all with the password in
+DEMO_USER_PASSWORD from your .env (never written in this file):
+  demo-admin     NATIONAL_ADMIN   sees every municipality
+  demo-auditor   REGIONAL_AUDITOR Sbeitla only
+  demo-citizen   COOP_MEMBER      Sbeitla, no exact field coordinates
 """
 
-DEMO_PASSWORD = "demo-only-2026"
+import os
+
+DEMO_PASSWORD_ENV = "DEMO_USER_PASSWORD"
 SBEITLA_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 SBEITLA_PROJECT_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 SBEITLA_MILESTONE_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
@@ -61,6 +64,9 @@ def run():
         return
     if not WorkProject.objects.filter(id=SBEITLA_PROJECT_ID).exists():
         raise SystemExit("Run grpc_service/seed_demo_data.py first.")
+    DEMO_PASSWORD = os.environ.get(DEMO_PASSWORD_ENV, "")
+    if len(DEMO_PASSWORD) < 12:
+        raise SystemExit(f"Set {DEMO_PASSWORD_ENV} in .env (12+ characters), then restart the backend.")
 
     rng = random.Random(2026)
     now = timezone.now()

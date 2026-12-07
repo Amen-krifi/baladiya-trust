@@ -50,7 +50,7 @@ def login_screen():
             username = st.text_input("Username", placeholder="e.g. demo-auditor")
             password = st.text_input("Password", type="password")
             go = st.form_submit_button("Sign in", type="primary", use_container_width=True)
-        st.caption("Local demo accounts are listed at the top of `dashboard/demo_seed.py`.")
+        st.caption("Local demo accounts are listed at the top of `dashboard/demo_seed.py`; their password is `DEMO_USER_PASSWORD` in your `.env`.")
         if go:
             try:
                 state.sign_in(username.strip(), password)

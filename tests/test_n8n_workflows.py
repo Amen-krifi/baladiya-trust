@@ -94,8 +94,15 @@ def test_compose_wiring():
     assert "BALADIYA_N8N_SECRET: ${N8N_WEBHOOK_SECRET:-}" in COMPOSE
     example = (ROOT / ".env.example").read_text(encoding="utf-8")
     for key in ("N8N_WEBHOOK_SECRET=", "N8N_BACKEND_USERNAME=", "N8N_BACKEND_PASSWORD=",
-                "GRPC_BACKEND_USERNAME=", "GRPC_BACKEND_PASSWORD="):
+                "GRPC_BACKEND_USERNAME=", "GRPC_BACKEND_PASSWORD=", "DEMO_USER_PASSWORD="):
         assert key in example
+
+
+def test_demo_seed_reads_password_from_env():
+    seed = (ROOT / "dashboard" / "demo_seed.py").read_text(encoding="utf-8")
+    assert 'os.environ.get(DEMO_PASSWORD_ENV, "")' in seed
+    assert "DEMO_PASSWORD =" not in seed.split("def run():")[0]  # nothing hard-coded at module level
+    assert "demo-only" not in seed
 
 
 def test_telemetry_services_and_image_hygiene():

@@ -20,6 +20,7 @@ In `.env` (copied from `.env.example`, never committed), fill in the Person D li
 | `GRPC_BACKEND_PASSWORD` | password of the `grpc-telemetry` service account (Step 8c) |
 | `N8N_WEBHOOK_SECRET` | any long random string; shared by backend and n8n |
 | `N8N_BACKEND_USERNAME` / `N8N_BACKEND_PASSWORD` | read-only account for the morning digest (e.g. `demo-auditor`) |
+| `DEMO_USER_PASSWORD` | password the demo seed gives `demo-admin`, `demo-auditor`, `demo-citizen` (12+ characters) |
 
 Then load the demo data once (3 municipalities, proposals, QF round, works, inspections, anomalies,
 agent runs, settlements, and the demo logins):
@@ -48,7 +49,7 @@ docker compose ps
 | gRPC telemetry | `localhost:50051` |
 | n8n editor | http://localhost:5678 (first visit: create the local owner account) |
 
-Demo logins (password at the top of `dashboard/demo_seed.py`, local demo only):
+Demo logins (password: `DEMO_USER_PASSWORD` in your `.env`, local demo only):
 `demo-admin` (national admin, all municipalities), `demo-auditor` (regional auditor, Sbeitla),
 `demo-citizen` (citizen, Sbeitla).
 
