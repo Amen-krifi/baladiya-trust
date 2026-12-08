@@ -153,10 +153,10 @@ def _sign_in_form(online, role):
         if exc.code:  # right password, but the account is waiting for approval or was revoked
             st.warning(t(f"login_{exc.code}"))
         else:
-            st.error(str(exc))
+            st.error(t("err_bad_login"))
         return
-    except RateLimited as exc:
-        st.error(str(exc))
+    except RateLimited:
+        st.error(t("err_rate_limited"))
         return
     except BackendDown:
         st.error(t("err_backend"))

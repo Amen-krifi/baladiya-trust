@@ -17,10 +17,10 @@ EXACT_COORDS_ROLES = {"REGIONAL_AUDITOR", "NATIONAL_ADMIN"}
 COARSE_DECIMALS = 2  # ~1 km: enough to show a neighbourhood, not a person
 
 GEO_LABELS = {
-    geo.GEO_VERIFIED: "Verified",
-    geo.GEO_UNCERTAIN: "Uncertain",
-    geo.GEO_OUTSIDE_RADIUS: "Outside radius",
-    geo.GEO_INVALID: "Invalid",
+    geo.GEO_VERIFIED: "Vérifiée sur site",
+    geo.GEO_UNCERTAIN: "Incertaine",
+    geo.GEO_OUTSIDE_RADIUS: "Hors périmètre",
+    geo.GEO_INVALID: "Invalide",
 }
 
 

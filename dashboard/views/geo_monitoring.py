@@ -16,7 +16,7 @@ from dashboard.ui import components as ui
 from dashboard.ui import theme
 
 STATUSES = ("GEO_VERIFIED", "GEO_UNCERTAIN", "GEO_OUTSIDE_RADIUS")
-PERIODS = {"24 h": 1, "7 days": 7, "21 days": 21, "All": None}
+PERIODS = {"24 h": 1, "7 jours": 7, "21 jours": 21, "Tout": None}
 
 
 def circle(lat, lon, radius_m, n=72):
@@ -32,28 +32,28 @@ def render():
     projects = state.load("projects")
     raw = state.load("inspections")
     exact = data.can_see_exact_coordinates(state.role())
-    ui.hero("Geo monitoring", "Were they really", "on site?",
-            "Each field report is checked against its worksite with the Haversine distance and the GPS accuracy.",
-            chips=[("Exact coordinates: visible" if exact else "Exact coordinates: hidden for your role", None)])
+    ui.hero("Géo-surveillance", "Étaient-ils vraiment", "sur le chantier ?",
+            "Chaque rapport de terrain est comparé à son chantier (distance de Haversine et précision du GPS).",
+            chips=[("Coordonnées exactes : visibles" if exact else "Coordonnées exactes : masquées pour votre rôle", None)])
     if projects.empty:
-        ui.empty("🗺️", "No worksites", "Projects with a worksite will appear on the map.")
+        ui.empty("🗺️", "Aucun chantier", "Les projets avec un chantier apparaîtront sur la carte.")
         return
     insp = data.enrich_inspections(raw, projects) if not raw.empty else raw
 
     # ---- filters ----------------------------------------------------------
     titles = state.names(projects)
     c1, c2, c3 = st.columns([1.6, 1.3, 1.6])
-    pid = c1.selectbox("Worksite", [""] + list(titles), format_func=lambda k: titles.get(k, "🌍  All worksites"))
-    period = c2.segmented_control("Period", list(PERIODS), default="21 days")
+    pid = c1.selectbox("Chantier", [""] + list(titles), format_func=lambda k: titles.get(k, "🌍  Tous les chantiers"))
+    period = c2.segmented_control("Période", list(PERIODS), default="21 jours")
     shown = c3.segmented_control(
-        "Location check", list(STATUSES), selection_mode="multi", default=list(STATUSES),
+        "Contrôle de position", list(STATUSES), selection_mode="multi", default=list(STATUSES),
         format_func=lambda s: f"{ui.GEO[s][2]} {ui.GEO[s][0]}")
     sites = projects[projects["id"] == pid] if pid else projects
     view = insp
     if not view.empty:
         if pid:
             view = view[view["project"] == pid]
-        days = PERIODS.get(period or "All")
+        days = PERIODS.get(period or "Tout")
         if days:
             view = view[view["captured_at"] >= datetime.now(timezone.utc) - timedelta(days=days)]
         view = view[view["geo_status"].isin(shown or [])]
@@ -62,14 +62,14 @@ def render():
     n = len(view)
     share = lambda s: (counts.get(s, 0) / n) if n else 0
     ui.kpi_row([
-        ui.kpi("Field reports", n, f"{period or 'All'} · {len(sites)} worksite(s)", "📡", theme.BLUE),
-        ui.kpi("Verified on site", counts.get("GEO_VERIFIED", 0), f"{share('GEO_VERIFIED') * 100:.0f}% inside the radius",
+        ui.kpi("Rapports de terrain", n, f"{period or 'Tout'} · {len(sites)} chantier(s)", "📡", theme.BLUE),
+        ui.kpi("Vérifiés sur site", counts.get("GEO_VERIFIED", 0), f"{share('GEO_VERIFIED') * 100:.0f} % dans le périmètre",
                "✓", theme.AQUA, meter=share("GEO_VERIFIED")),
-        ui.kpi("Uncertain", counts.get("GEO_UNCERTAIN", 0), "weak GPS or near the edge", "?", theme.VIOLET,
+        ui.kpi("Incertains", counts.get("GEO_UNCERTAIN", 0), "GPS faible ou près de la limite", "?", theme.VIOLET,
                meter=share("GEO_UNCERTAIN")),
-        ui.kpi("Outside radius", counts.get("GEO_OUTSIDE_RADIUS", 0), "flagged for a human to check", "▲",
+        ui.kpi("Hors périmètre", counts.get("GEO_OUTSIDE_RADIUS", 0), "signalés pour vérification humaine", "▲",
                theme.ORANGE, meter=share("GEO_OUTSIDE_RADIUS")),
-        ui.kpi("Median distance", f"{view['distance_to_worksite_m'].median():.0f}" if n else "-", "from the worksite centre",
+        ui.kpi("Distance médiane", f"{view['distance_to_worksite_m'].median():.0f}" if n else None, "depuis le centre du chantier",
                "📏", theme.YELLOW, unit="m"),
     ])
 
@@ -85,9 +85,9 @@ def render():
         fig.add_trace(go.Scattermap(
             lat=sites["worksite_latitude"], lon=sites["worksite_longitude"], mode="markers+text",
             marker=dict(size=13, color=theme.INK), text=sites["title"], textposition="top center",
-            textfont=dict(color=theme.INK, size=12), name="Worksite",
+            textfont=dict(color=theme.INK, size=12), name="Chantier",
             customdata=sites["worksite_radius_meters"],
-            hovertemplate="<b>%{text}</b><br>Radius %{customdata:.0f} m<extra></extra>"))
+            hovertemplate="<b>%{text}</b><br>Rayon %{customdata:.0f} m<extra></extra>"))
         if exact and n:
             for status in STATUSES:
                 part = view[view["geo_status"] == status]
@@ -100,8 +100,8 @@ def render():
                     customdata=list(zip(part["project_title"], part["distance_to_worksite_m"].round(0),
                                         part["gps_accuracy_m"].fillna(-1).round(0),
                                         part["captured_at"].dt.strftime("%d %b %H:%M"), part["progress_percentage"])),
-                    hovertemplate=("<b>" + label + "</b> · %{customdata[0]}<br>%{customdata[1]} m from centre · "
-                                   "GPS ±%{customdata[2]} m<br>%{customdata[3]} · %{customdata[4]}% progress<extra></extra>")))
+                    hovertemplate=("<b>" + label + "</b> · %{customdata[0]}<br>%{customdata[1]} m du centre · "
+                                   "GPS ±%{customdata[2]} m<br>%{customdata[3]} · avancement %{customdata[4]} %<extra></extra>")))
         lat0, lon0 = sites["worksite_latitude"].mean(), sites["worksite_longitude"].mean()
         spread = max(sites["worksite_latitude"].max() - sites["worksite_latitude"].min(),
                      sites["worksite_longitude"].max() - sites["worksite_longitude"].min())
@@ -113,14 +113,14 @@ def render():
                           margin=dict(l=0, r=0, t=0, b=0))
         with st.container(border=True):
             charts.show(fig, 520, key="geo-map")
-        st.caption("Drag to move the map, double-click to zoom in.")
+        st.caption("Faites glisser pour déplacer la carte, double-cliquez pour zoomer.")
         if not exact:
-            ui.note("🔒 <b>Field positions are hidden for your role.</b> Exact inspection coordinates are visible "
-                    "to regional auditors and national admins only. You see worksites and totals.")
+            ui.note("🔒 <b>Les positions de terrain sont masquées pour votre rôle.</b> Les coordonnées exactes des inspections "
+                    "sont réservées aux auditeurs régionaux et aux administrateurs nationaux. Vous voyez les chantiers et les totaux.")
     with right:
-        ui.section("Distance vs radius", "100% = the edge of the worksite")
+        ui.section("Distance / rayon", "100 % = la limite du chantier")
         if not n:
-            ui.empty("📡", "No reports for this filter", "Widen the period or the status filter.")
+            ui.empty("📡", "Aucun rapport pour ce filtre", "Élargissez la période ou le filtre de statut.")
         else:
             fig = go.Figure()
             for status in STATUSES:
@@ -129,21 +129,21 @@ def render():
                 fig.add_histogram(x=(part["distance_ratio"] * 100).clip(upper=400), name=f"{icon} {label}",
                                   xbins=dict(start=0, end=400, size=20),
                                   marker=dict(color=color, line=dict(color=theme.SURFACE, width=2)),
-                                  hovertemplate="%{x}% of radius: %{y} reports<extra></extra>")
+                                  hovertemplate="%{x} % du rayon : %{y} rapports<extra></extra>")
             fig.add_vline(x=100, line=dict(color=theme.INK, width=1.5, dash="dot"),
-                          annotation_text="radius edge", annotation_font_color=theme.INK_2)
+                          annotation_text="limite du périmètre", annotation_font_color=theme.INK_2)
             fig.update_layout(barmode="stack", bargap=0.08, xaxis=dict(ticksuffix="%", range=[0, 400]),
                               legend=dict(y=1.12))
             charts.show(fig, 300)
-        ui.note("<b>Outside the radius ≠ fraud.</b> GPS drift, a storage yard across the street or a wrong "
-                "worksite pin can all explain it. It only means <b>a human should look</b>.")
+        ui.note("<b>Hors périmètre ≠ fraude.</b> Une dérive GPS, un dépôt de l'autre côté de la rue ou un chantier mal "
+                "placé peuvent l'expliquer. Cela veut seulement dire qu'<b>un humain doit vérifier</b>.")
 
     # ---- review list ------------------------------------------------------------
     if exact and n:
-        ui.section("To review", "outside the radius or uncertain, newest first")
+        ui.section("À vérifier", "hors périmètre ou incertains, les plus récents d'abord")
         todo = view[view["geo_status"] != "GEO_VERIFIED"].sort_values("captured_at", ascending=False)
         if todo.empty:
-            ui.empty("✅", "Nothing to review", "Every report in this filter is verified on site.")
+            ui.empty("✅", "Rien à vérifier", "Tous les rapports de ce filtre sont vérifiés sur site.")
         else:
             table = todo.assign(
                 Check=todo["geo_status"].map(lambda s: f"{ui.GEO[s][2]} {ui.GEO[s][0]}"),
@@ -153,10 +153,11 @@ def render():
                        "progress_percentage", "inspector_service_id", "Review"]],
                 hide_index=True, width="stretch",
                 column_config={
-                    "captured_at": st.column_config.DatetimeColumn("Captured", format="DD MMM, HH:mm"),
-                    "project_title": "Worksite",
+                    "captured_at": st.column_config.DatetimeColumn("Capturé le", format="DD/MM HH:mm"),
+                    "project_title": "Chantier",
                     "distance_to_worksite_m": st.column_config.NumberColumn("Distance", format="%.0f m"),
                     "gps_accuracy_m": st.column_config.NumberColumn("GPS ±", format="%.0f m"),
-                    "progress_percentage": st.column_config.ProgressColumn("Progress", min_value=0, max_value=100, format="%d%%"),
-                    "inspector_service_id": "Sent by",
+                    "progress_percentage": st.column_config.ProgressColumn("Avancement", min_value=0, max_value=100, format="%d%%"),
+                    "inspector_service_id": "Envoyé par",
+                    "Check": "Contrôle", "Review": "Revue",
                 })

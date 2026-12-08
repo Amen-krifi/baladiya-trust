@@ -128,9 +128,9 @@ def timeline(items):
 
 # ---- status vocabularies (color + icon + label, never color alone) ---------
 GEO = {
-    "GEO_VERIFIED": ("Verified", theme.AQUA, "✓"),
-    "GEO_UNCERTAIN": ("Uncertain", theme.VIOLET, "?"),
-    "GEO_OUTSIDE_RADIUS": ("Outside radius", theme.ORANGE, "▲"),
+    "GEO_VERIFIED": ("Vérifiée sur site", theme.AQUA, "✓"),
+    "GEO_UNCERTAIN": ("Incertaine", theme.VIOLET, "?"),
+    "GEO_OUTSIDE_RADIUS": ("Hors périmètre", theme.ORANGE, "▲"),
     "GEO_INVALID": ("Invalid", theme.CRITICAL, "✕"),
 }
 SEVERITY = {
@@ -177,7 +177,7 @@ def status_text(status):
 
 
 def geo_pill(geo_status):
-    label, color, icon = GEO.get(geo_status, ("Unknown", theme.INK_3, "•"))
+    label, color, icon = GEO.get(geo_status, ("Inconnu", theme.INK_3, "•"))
     return pill(label, color, icon)
 
 
