@@ -33,6 +33,9 @@ RESOURCES = {
     "settlements": ("/api/v1/settlements/", ("approved_amount_tnd",), ("created_at",)),
     "notifications": ("/api/v1/notifications/", (), ("created_at", "read_at")),
     "users": ("/api/v1/admin/users/", (), ("date_joined", "last_login")),
+    "account_requests": ("/api/v1/admin/registration-requests/", (), ("submitted_at", "reviewed_at", "updated_at")),
+    "service_accounts": ("/api/v1/admin/service-accounts/", (), ("expires_at", "revoked_at", "last_rotated_at",
+                                                                  "created_at", "last_used_at")),
 }
 
 PRIVILEGED = {"REGIONAL_AUDITOR", "NATIONAL_ADMIN"}

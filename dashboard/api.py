@@ -34,7 +34,17 @@ class BackendDown(ApiError):
 
 
 class AuthFailed(ApiError):
-    """Wrong credentials, or the session can no longer be renewed."""
+    """Wrong credentials, or the session can no longer be renewed.
+
+    `code` is set when the backend explains a refusal to someone who gave the right password:
+    account_pending, account_not_approved or service_account_unavailable."""
+
+    def __init__(self, message, code=""):
+        super().__init__(message)
+        self.code = code
+
+
+EXPLAINED_LOGIN_CODES = ("account_pending", "account_not_approved", "service_account_unavailable")
 
 
 class TokenExpired(ApiError):
@@ -119,7 +129,15 @@ class DashboardApi:
         if r.status_code == 429:
             raise RateLimited("Too many sign-in attempts. Wait a minute and try again.")
         if r.status_code != 200:
-            # The backend answers the same for a wrong password and an inactive account (no account probing).
+            # A wrong password always gets the same answer (no account probing). With the right password the
+            # backend may explain why there is no access yet (pending request, revoked service account).
+            try:
+                body = r.json()
+            except ValueError:
+                body = {}
+            code = body.get("code", "") if isinstance(body, dict) else ""
+            if code in EXPLAINED_LOGIN_CODES:
+                raise AuthFailed(error_message(body.get("detail", "")), code=code)
             raise AuthFailed("Wrong username/email or password, or the account is inactive.")
         data = r.json()
         return {"access": data["access"], "refresh": data["refresh"], "user": data.get("user") or {}}
@@ -170,7 +188,7 @@ class DashboardApi:
         BackendDown (unreachable / other 5xx) or ApiError (400/404/409, with the backend's message).
         """
         url = self.base_url + path
-        headers = {"Authorization": f"Bearer {access_token}"}
+        headers = {"Authorization": f"Bearer {access_token}"} if access_token else {}
         try:
             kwargs = {"params": params}
             if files is not None:
@@ -202,6 +220,21 @@ class DashboardApi:
         if r.status_code >= 500:
             raise BackendDown(f"The backend answered HTTP {r.status_code}.")
         raise ApiError(error_message(body))
+
+    def public(self, method, path, payload=None, data=None, files=None):
+        """Call a public endpoint (no token): account requests, their status, bootstrap."""
+        return self.send(method, path, None, payload=payload, data=data, files=files)
+
+    def get_bytes(self, path, access_token):
+        """Download a protected file (e.g. a request's supporting document). Returns (bytes, content_type)."""
+        r = self._call("GET", path, headers={"Authorization": f"Bearer {access_token}"})
+        if r.status_code == 401:
+            raise TokenExpired("Access token refused.")
+        if r.status_code == 403:
+            raise Forbidden("Your role may not do this.")
+        if r.status_code != 200:
+            raise ApiError(f"HTTP {r.status_code}")
+        return r.content, r.headers.get("Content-Type", "application/octet-stream")
 
     def logout(self, access_token, refresh_token):
         """Blacklist the refresh token on the server (best effort: the local session is cleared anyway)."""

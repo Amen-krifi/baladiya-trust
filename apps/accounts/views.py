@@ -65,6 +65,16 @@ class SovereignTokenObtainPairView(TokenObtainPairView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "login"
 
+    # Codes the serializer only raises after the password was checked, so they leak nothing to a guesser.
+    EXPLAINED_CODES = ("account_pending", "account_not_approved", "service_account_unavailable")
+
+    def handle_exception(self, exc):
+        response = super().handle_exception(exc)
+        codes = exc.get_codes() if hasattr(exc, "get_codes") else None
+        if isinstance(codes, str) and codes in self.EXPLAINED_CODES and isinstance(response.data, dict):
+            response.data["code"] = codes
+        return response
+
 
 class SovereignTokenRefreshView(TokenRefreshView):
     """POST /api/auth/refresh/ — Exchange valid refresh token for a new access token."""

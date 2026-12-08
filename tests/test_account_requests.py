@@ -101,9 +101,9 @@ def test_auditor_request_creates_inactive_account_without_privileges(world, djan
     assert Notification.objects.filter(recipient=world["admin"], kind="ACCOUNT_REQUEST").exists()
     # Pending: the right password gets a clear message, never a token
     r = login("sami", APPLICANT_PW)
-    assert r.status_code == 401 and "PENDING_APPROVAL" in str(r.data)
+    assert r.status_code == 401 and "PENDING_APPROVAL" in str(r.data) and r.data["code"] == "account_pending"
     r = login("sami", "wrong-password")
-    assert r.status_code == 401 and "PENDING" not in str(r.data)
+    assert r.status_code == 401 and "PENDING" not in str(r.data) and "code" not in r.data
 
 
 def test_auditor_request_validation(world):
@@ -166,7 +166,7 @@ def test_reject_needs_reason_and_grants_nothing(world):
     user = User.objects.get(username="sami")
     assert not user.is_active and user.role == "COOP_MEMBER"
     r = login("sami", APPLICANT_PW)
-    assert r.status_code == 401 and "REJECTED" in str(r.data)
+    assert r.status_code == 401 and "REJECTED" in str(r.data) and r.data["code"] == "account_not_approved"
     status_r = APIClient().post("/api/auth/registration-requests/status/",
                                 {"login": "sami", "password": APPLICANT_PW}, format="json")
     assert status_r.data["status"] == "REJECTED" and "mandat" in status_r.data["decision_reason"]
@@ -282,7 +282,7 @@ def test_expired_service_account_is_refused(world):
     ident.save()
     assert c.get("/api/v1/projects/").status_code == 401
     r = login("svc-old", PW)
-    assert r.status_code == 401 and "expired" in str(r.data)
+    assert r.status_code == 401 and "expired" in str(r.data) and r.data["code"] == "service_account_unavailable"
 
 
 def test_service_request_validation(world):

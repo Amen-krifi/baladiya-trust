@@ -27,8 +27,8 @@ from dashboard.i18n import t  # noqa: E402
 from dashboard.ui import components as ui  # noqa: E402
 from dashboard.ui import theme  # noqa: E402
 from dashboard.views import (  # noqa: E402
-    account, ai_center, blockchain, budgeting, citizen, command, geo_monitoring, proposals, qf_admin, reports,
-    service, sites, telemetry, users,
+    account, account_requests, ai_center, blockchain, budgeting, citizen, command, geo_monitoring, proposals, qf_admin,
+    registration, reports, service, sites, telemetry, users,
 )
 
 DEMO_ACCOUNTS = [a.strip() for a in os.environ.get("DASHBOARD_DEMO_ACCOUNTS",
@@ -39,33 +39,56 @@ theme.inject_css(rtl=i18n.is_rtl())
 
 
 # ------------------------------------------------------------------ landing & authentication
+def _demo_mode():
+    return os.environ.get("DASHBOARD_DEMO_MODE", "").lower() in ("1", "true", "yes")
+
+
+def _show_service_option():
+    """The service account is a technical, read-only monitor: hidden from the production sign-in page."""
+    flag = os.environ.get("DASHBOARD_SHOW_SERVICE_ACCOUNTS", "").lower() in ("1", "true", "yes")
+    return flag or _demo_mode()
+
+
 def landing():
-    top_l, top_r = st.columns([4, 1])
+    _, top_r = st.columns([4, 1])
     with top_r:
         i18n.selector(key="landing_lang")
-    ui.html(f"""<div class="bt-login-hero"><div class="logo">B</div><h1>{ui.e(t('brand'))}</h1>
+    left, right = st.columns([1, 1.2], gap="large")
+    with left:
+        ui.html(f"""<div class="bt-login-hero bt-login-side"><div class="logo">B</div><h1>{ui.e(t('brand'))}</h1>
 <div class="tag">{ui.e(t('tagline'))}</div><p>{ui.e(t('intro'))}</p>
 <div class="bt-features"><div><b>{ui.e(t('feat_qf'))}</b>{ui.e(t('feat_qf_d'))}</div>
 <div><b>{ui.e(t('feat_gps'))}</b>{ui.e(t('feat_gps_d'))}</div><div><b>{ui.e(t('feat_chain'))}</b>{ui.e(t('feat_chain_d'))}</div></div></div>""")
     params = st.query_params
-    _, mid, _ = st.columns([1, 1.25, 1])
-    with mid:
+    with right:
         state.show_flash()
+        status_box = st.empty()
+        status_box.caption(t("backend_checking"))
         online = state.backend_ready()
-        ui.html(f'<div style="text-align:center;margin:4px 0 10px">'
-                f'{ui.pill(t("backend_online") if online else t("backend_offline"), "good" if online else "critical", "●")}</div>')
+        status_box.html(f'<div style="margin:4px 0 6px">'
+                        f'{ui.pill(t("backend_online") if online else t("backend_offline"), "good" if online else "critical", "●")}</div>')
+        if not online:
+            st.warning(t("backend_down_forms"))
+            if st.button(t("retry"), key="retry_backend"):
+                st.rerun()
         if params.get("reset_uid") and params.get("reset_token"):
             _reset_confirm(params["reset_uid"], params["reset_token"])
             return
         role = _role_picker()
-        tab_in, tab_up, tab_pw = st.tabs([t("sign_in"), t("create_account"), t("forgot_password")])
+        tab_in, tab_up, tab_track, tab_pw = st.tabs([t("sign_in"), t("create_account"), t("track_request"),
+                                                     t("forgot_password")])
         with tab_in:
             _sign_in_form(online, role)
         with tab_up:
             if role == "COOP_MEMBER":
+                st.caption(t("citizen_immediate"))
                 _sign_up_form(online)
+            elif role == "AGENT_SERVICE":
+                registration.service_request_form(online)
             else:
-                st.info(t("staff_no_signup", role=t(f"role_{role}")))
+                registration.staff_request_form(role, online)
+        with tab_track:
+            registration.track_form(online)
         with tab_pw:
             _forgot_form(online)
 
@@ -75,10 +98,12 @@ ROLE_ICONS = {"COOP_MEMBER": "🧑‍🌾", "REGIONAL_AUDITOR": "🔎", "NATIONA
 
 
 def _role_picker():
-    """First step of the sign-in page: say who you are. The backend still decides; this only checks the
-    account you sign in with really has the role you picked, and offers sign-up to citizens only."""
-    st.session_state.setdefault("login_role", "COOP_MEMBER")
-    role = st.radio(t("who_are_you"), ROLES, key="login_role", horizontal=True,
+    """First step of the sign-in page: say who you are. The backend still decides: this choice only picks the
+    registration form and checks, after sign-in, that the account really has this role."""
+    roles = ROLES if _show_service_option() else ROLES[:3]
+    if st.session_state.get("login_role") not in roles:
+        st.session_state["login_role"] = "COOP_MEMBER"
+    role = st.radio(t("who_are_you"), roles, key="login_role", horizontal=True,
                     format_func=lambda r: f"{ROLE_ICONS[r]} {t(f'role_{r}')}")
     st.caption(t(f"role_hint_{role}"))
     return role
@@ -100,8 +125,7 @@ def _pick_demo(name):
 
 
 def _sign_in_form(online, role):
-    demo = os.environ.get("DASHBOARD_DEMO_MODE", "").lower() in ("1", "true", "yes")
-    if demo:
+    if _demo_mode():
         with st.expander("Mode démonstration : comptes de test", expanded=False):
             st.caption("Ces comptes existent dans la base de démonstration (seed). Leur mot de passe est "
                        "`DEMO_USER_PASSWORD` dans votre `.env` ; il n'est jamais affiché ici. La connexion passe par "
@@ -125,7 +149,13 @@ def _sign_in_form(online, role):
     lang_before = st.session_state.get("lang")
     try:
         state.sign_in(username.strip(), password)
-    except (AuthFailed, RateLimited) as exc:
+    except AuthFailed as exc:
+        if exc.code:  # right password, but the account is waiting for approval or was revoked
+            st.warning(t(f"login_{exc.code}"))
+        else:
+            st.error(str(exc))
+        return
+    except RateLimited as exc:
         st.error(str(exc))
         return
     except BackendDown:
@@ -146,7 +176,6 @@ def _sign_in_form(online, role):
 
 def _sign_up_form(online):
     if not online:
-        st.info(t("err_backend"))
         return
     try:
         munis = state.public_municipalities()
@@ -167,12 +196,11 @@ def _sign_up_form(online):
         email = c2.text_input(t("email"), key="su_email")
         municipality = st.selectbox(t("municipality"), list(options), format_func=options.get, key="su_muni")
         dialect = st.selectbox(t("preferred_language"), list(DIALECTS), format_func=DIALECTS.get, key="su_dialect")
-        coop = st.text_input(t("coop_member_q"), key="su_coop", placeholder="ex. GDA Sbeitla",
-                             help="Information facultative ; elle n'est pas enregistrée par le serveur dans cette version.")
         c3, c4 = st.columns(2)
         password = c3.text_input(t("password"), type="password", key="su_pw",
                                  help="8 caractères minimum, pas trop courant, pas uniquement des chiffres.")
         confirm = c4.text_input(t("confirm_password"), type="password", key="su_pw2")
+        st.caption(f"{t('terms_version', v=os.environ.get('TERMS_VERSION', '2026-12'))} — {t('terms_text')}")
         terms = st.checkbox(t("accept_terms"), key="su_terms")
         go = st.form_submit_button(t("create_account"), type="primary", width="stretch")
     st.caption(t("public_signup_note"))
@@ -218,13 +246,17 @@ def _forgot_form(online):
             st.error("Adresse e-mail invalide.")
             return
         try:
-            st.success(state.api().password_reset(email.strip()))
+            state.api().password_reset(email.strip())
+            st.success(t("reset_sent_note"))
         except ApiError as exc:
             st.error(str(exc))
 
 
 def _reset_confirm(uid, token):
     ui.section(t("new_password"), "lien de réinitialisation")
+    if st.button(t("back_to_login"), key="reset_back"):
+        st.query_params.clear()
+        st.rerun()
     with st.form("reset_confirm", clear_on_submit=True):
         p1 = st.text_input(t("new_password"), type="password")
         p2 = st.text_input(t("confirm_password"), type="password")
@@ -293,7 +325,8 @@ def pages_for(role):
         t("nav_account"): account_pages,
     }
     if national:
-        groups[t("nav_admin")] = [page("users", users.render, t("p_users"), "👥")]
+        groups[t("nav_admin")] = [page("users", users.render, t("p_users"), "👥"),
+                                  page("account_requests", account_requests.render, t("p_account_requests"), "📝")]
     return groups, reg
 
 

@@ -201,6 +201,12 @@ h1, h2, h3 {{ letter-spacing: -0.01em; color: var(--navy); }}
 @media (max-width: 760px) {{ .bt-features {{ grid-template-columns: 1fr; }} }}
 .bt-features div {{ border-radius: 12px; padding: 12px; background: var(--surface); border: 1px solid var(--border); color: var(--ink-2); font-size: 12.5px; text-align: center; box-shadow: var(--shadow); }}
 .bt-features b {{ display: block; color: var(--navy); font-size: 15px; margin-bottom: 2px; }}
+.bt-login-side {{ text-align: start; padding: 18px 4px 6px; }}
+.bt-login-side .logo {{ margin: 0 0 10px; }}
+.bt-login-side h1 {{ font-size: 30px; }}
+.bt-login-side p {{ margin: 8px 0 0; }}
+.bt-login-side .bt-features {{ grid-template-columns: 1fr; max-width: 460px; margin: 16px 0 4px; }}
+.bt-login-side .bt-features div {{ text-align: start; padding: 10px 12px; }}
 
 /* streamlit widgets polish */
 div[data-testid="stForm"] {{ border-radius: 12px; border: 1px solid var(--border); background: var(--surface); box-shadow: var(--shadow); }}
