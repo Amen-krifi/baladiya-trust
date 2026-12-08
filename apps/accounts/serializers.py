@@ -2,7 +2,7 @@
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
-from rest_framework import serializers
+from rest_framework import exceptions, serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework_simplejwt.tokens import RefreshToken, TokenError
 
@@ -38,7 +38,16 @@ class SovereignTokenObtainPairSerializer(TokenObtainPairSerializer):
             matches = list(User.objects.filter(email__iexact=login).values_list("username", flat=True)[:2])
             if len(matches) == 1:
                 attrs[self.username_field] = matches[0]
-        data = super().validate(attrs)
+        try:
+            data = super().validate(attrs)
+        except exceptions.AuthenticationFailed:
+            self._explain_unavailable(attrs)
+            raise
+        from apps.accounts.authentication import service_identity_problem
+
+        problem = service_identity_problem(self.user)
+        if problem:  # active password but revoked/expired machine identity: no new token
+            raise exceptions.AuthenticationFailed(problem, code="service_account_unavailable")
         data["user"] = {
             "id": str(self.user.id),
             "username": self.user.username,
@@ -51,6 +60,28 @@ class SovereignTokenObtainPairSerializer(TokenObtainPairSerializer):
             "is_contractor": self.user.is_contractor,
         }
         return data
+
+
+    def _explain_unavailable(self, attrs):
+        """Correct password but no access yet: say why (pending request, revoked or expired service).
+        Wrong passwords keep the generic answer, so nobody learns which accounts exist."""
+        from apps.accounts.authentication import service_identity_problem
+        from apps.accounts.models import OPEN_REQUEST_STATUSES, AccountRequest
+
+        user = User.objects.filter(username=attrs.get(self.username_field)).first()
+        if user is None or not user.check_password(attrs.get("password") or ""):
+            return
+        req = AccountRequest.objects.filter(applicant=user).order_by("-submitted_at").first()
+        if not user.is_active and req is not None and req.status in OPEN_REQUEST_STATUSES:
+            raise exceptions.AuthenticationFailed(
+                f"Your {req.requested_role} account request is {req.status}: access is not active yet.",
+                code="account_pending")
+        if not user.is_active and req is not None:
+            raise exceptions.AuthenticationFailed(
+                f"Your {req.requested_role} account request was {req.status}.", code="account_not_approved")
+        problem = service_identity_problem(user)
+        if problem:
+            raise exceptions.AuthenticationFailed(problem, code="service_account_unavailable")
 
 
 class PublicMunicipalitySerializer(serializers.ModelSerializer):
@@ -73,6 +104,7 @@ class RegisterSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, validators=[validate_password])
     municipality_id = serializers.UUIDField(required=True, write_only=True)
     role = serializers.CharField(required=False, default=UserRole.COOP_MEMBER)
+    accept_terms = serializers.BooleanField(write_only=True, required=False, default=False)
 
     class Meta:
         model = User
@@ -88,8 +120,16 @@ class RegisterSerializer(serializers.ModelSerializer):
             "governorate",
             "wallet_address",
             "preferred_dialect",
+            "accept_terms",
+            "terms_accepted_at",
+            "terms_version",
         )
-        read_only_fields = ("id",)
+        read_only_fields = ("id", "terms_accepted_at", "terms_version")
+
+    def validate_accept_terms(self, value):
+        if not value:
+            raise serializers.ValidationError("You must accept the terms of use to create an account.")
+        return value
 
     def validate_role(self, value: str) -> str:
         if value != UserRole.COOP_MEMBER:
@@ -120,6 +160,12 @@ class RegisterSerializer(serializers.ModelSerializer):
         validated_data["role"] = UserRole.COOP_MEMBER
         validated_data["is_contractor"] = False
         validated_data.setdefault("governorate", municipality.governorate)
+        validated_data.pop("accept_terms", None)
+        from django.conf import settings
+        from django.utils import timezone
+
+        validated_data["terms_accepted_at"] = timezone.now()
+        validated_data["terms_version"] = settings.TERMS_VERSION
 
         user = User(municipality=municipality, **validated_data)
         user.set_password(password)

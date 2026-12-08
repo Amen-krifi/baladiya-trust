@@ -1,5 +1,6 @@
 """DRF ViewSets and workflow endpoints for REST API v1."""
 
+from django.db.models import Q
 from rest_framework import exceptions, permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -497,6 +498,21 @@ class WorkProjectViewSet(viewsets.ModelViewSet):
             .prefetch_related("milestones__tranche"),
             self.request.user,
         )
+
+    @action(detail=False, methods=["get"], url_path="assigned", permission_classes=[permissions.IsAuthenticated])
+    def assigned(self, request):
+        """GET /api/v1/projects/assigned/ — projects the signed-in contractor is explicitly assigned to
+        (contractor_user or an active ContractorAssignment). Empty for everyone else."""
+        from apps.works.models import ContractorAssignment
+
+        user = request.user
+        if not user.is_contractor:
+            return Response([])
+        assigned_ids = ContractorAssignment.objects.filter(user=user, is_active=True).values_list("project_id", flat=True)
+        projects = (WorkProject.objects.select_related("municipality", "proposal", "budget_envelope")
+                    .prefetch_related("milestones__tranche")
+                    .filter(Q(contractor_user=user) | Q(id__in=assigned_ids)).distinct().order_by("title"))
+        return Response(WorkProjectSerializer(projects, many=True, context={"request": request}).data)
 
 
 class MilestoneViewSet(viewsets.ReadOnlyModelViewSet):

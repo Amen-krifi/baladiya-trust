@@ -4,6 +4,7 @@ from django.urls import path
 from rest_framework.routers import DefaultRouter
 
 from apps.accounts.admin_api import AdminUserViewSet
+from apps.accounts.registration import AdminAccountRequestViewSet, ServiceIdentityViewSet
 from apps.api.agent_views import AgentAskView, AgentDecideView, AgentRunView, AgentStatusView
 from apps.api.public_views import PublicProjectListView
 from apps.api.stats_views import StatsOverviewView
@@ -46,6 +47,8 @@ router.register("approvals", ApprovalRecordViewSet, basename="approval")
 router.register("settlements", SettlementRecordViewSet, basename="settlement")
 router.register("notifications", NotificationViewSet, basename="notification")
 router.register("admin/users", AdminUserViewSet, basename="admin-user")
+router.register("admin/registration-requests", AdminAccountRequestViewSet, basename="admin-registration-request")
+router.register("admin/service-accounts", ServiceIdentityViewSet, basename="admin-service-account")
 
 urlpatterns = [
     path("public/projects/", PublicProjectListView.as_view(), name="public-projects"),

@@ -132,7 +132,8 @@ class DashboardApi:
         body = r.json()
         return body if isinstance(body, list) else body.get("results", [])
 
-    def register(self, username, email, password, municipality_id, first_name="", last_name="", preferred_dialect=None):
+    def register(self, username, email, password, municipality_id, first_name="", last_name="", preferred_dialect=None,
+                 accept_terms=True):
         """Create a citizen (COOP_MEMBER) account; raises RegistrationFailed with field errors."""
         payload = {
             "username": username,
@@ -141,6 +142,7 @@ class DashboardApi:
             "first_name": first_name,
             "last_name": last_name,
             "municipality_id": municipality_id,
+            "accept_terms": bool(accept_terms),
         }
         if preferred_dialect:
             payload["preferred_dialect"] = preferred_dialect

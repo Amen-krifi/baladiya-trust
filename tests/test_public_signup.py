@@ -42,7 +42,7 @@ def test_signup_flow_used_by_dashboard(api_client, municipalities):
     muni_id = api_client.get("/api/auth/municipalities/").data[0]["id"]
     reg = api_client.post("/api/auth/register/", {
         "username": "new_citizen", "email": "new@example.tn", "password": "StrongPassword!2026",
-        "first_name": "New", "last_name": "Citizen", "municipality_id": muni_id,
+        "first_name": "New", "last_name": "Citizen", "municipality_id": muni_id, "accept_terms": True,
     }, format="json")
     assert reg.status_code == 201
     assert reg.data["role"] == UserRole.COOP_MEMBER

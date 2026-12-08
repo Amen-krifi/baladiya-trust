@@ -3,7 +3,7 @@
 from django.http import HttpRequest, HttpResponse
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
-from rest_framework_simplejwt.authentication import JWTAuthentication
+from apps.accounts.authentication import AccountJWTAuthentication as JWTAuthentication
 from rest_framework_simplejwt.exceptions import InvalidToken
 from strawberry.django.views import GraphQLView
 

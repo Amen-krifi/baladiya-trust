@@ -35,7 +35,7 @@ def test_register_posts_citizen_fields_without_role():
     _, _, kwargs = api.session.calls[0]
     assert kwargs["json"] == {
         "username": "amina", "email": "amina@example.tn", "password": "StrongPassword!2026",
-        "first_name": "Amina", "last_name": "B", "municipality_id": "m1",
+        "first_name": "Amina", "last_name": "B", "municipality_id": "m1", "accept_terms": True,
     }
     assert "role" not in kwargs["json"]  # the backend forces COOP_MEMBER; the UI never asks for a role
 

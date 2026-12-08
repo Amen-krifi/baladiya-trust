@@ -13,6 +13,7 @@ from apps.accounts.serializers import (
     SovereignTokenObtainPairSerializer,
     UserProfileSerializer,
 )
+from apps.accounts.models import UserRole
 from apps.governance.models import Municipality
 
 
@@ -21,11 +22,20 @@ class RegisterView(generics.CreateAPIView):
 
     serializer_class = RegisterSerializer
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "registration"
 
     def create(self, request, *args, **kwargs):
+        from apps.accounts.models import AccountRequest, AccountRequestStatus
+
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
+        AccountRequest.objects.create(
+            requested_role=UserRole.COOP_MEMBER, status=AccountRequestStatus.APPROVED, auto_approved=True,
+            applicant=user, first_name=user.first_name, last_name=user.last_name, username=user.username,
+            email=user.email, requested_municipality=user.municipality, governorate=user.governorate,
+            reason="Citizen self-registration (active immediately).", reviewed_at=user.date_joined)
         return Response(
             UserProfileSerializer(user).data,
             status=status.HTTP_201_CREATED,

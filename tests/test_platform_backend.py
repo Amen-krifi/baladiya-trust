@@ -282,7 +282,7 @@ def test_login_accepts_username_or_unique_email(town):
 def test_register_refuses_an_email_already_in_use(town):
     r = APIClient().post("/api/auth/register/", {
         "username": "newcomer", "email": "CITIZEN@example.test", "password": "a-Strong-pass-2026",
-        "municipality_id": str(town["muni"].id)}, format="json")
+        "municipality_id": str(town["muni"].id), "accept_terms": True}, format="json")
     assert r.status_code == 400 and "email" in r.data
 
 

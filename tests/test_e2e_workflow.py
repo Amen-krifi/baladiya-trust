@@ -97,6 +97,7 @@ def test_full_end_to_end_http_and_graphql_demo_sequence(settings, tmp_path):
             "password": "StrongPassword!2026",
             "municipality_id": str(muni.id),
             "preferred_dialect": "ar-TN",
+            "accept_terms": True,
         },
         format="json",
     )

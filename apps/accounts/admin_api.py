@@ -80,6 +80,11 @@ class AdminUserSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({"role": "You cannot change your own role."})
             if attrs.get("is_active") is False:
                 raise serializers.ValidationError({"is_active": "You cannot deactivate your own account."})
+        if instance is not None and attrs.get("is_active") is True and not instance.is_active:
+            from apps.accounts.models import OPEN_REQUEST_STATUSES, AccountRequest
+            if AccountRequest.objects.filter(applicant=instance, status__in=OPEN_REQUEST_STATUSES).exists():
+                raise serializers.ValidationError({"is_active": "This account has an open account request: "
+                                                                "approve or reject it on the account requests page."})
         becomes_admin = role == UserRole.NATIONAL_ADMIN and (instance is None or instance.role != role)
         if becomes_admin and not request.user.check_password(attrs.get("confirm_admin_password") or ""):
             raise serializers.ValidationError({"confirm_admin_password":

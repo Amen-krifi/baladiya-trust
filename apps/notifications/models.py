@@ -23,6 +23,7 @@ class NotificationKind(models.TextChoices):
     APPROVAL_DONE = "APPROVAL_DONE", "Approval completed"
     CHAIN_FAILURE = "CHAIN_FAILURE", "Blockchain verification failure"
     SETTLEMENT_DONE = "SETTLEMENT_DONE", "Settlement completed"
+    ACCOUNT_REQUEST = "ACCOUNT_REQUEST", "Account request to review"
 
 
 class NotificationSeverity(models.TextChoices):
