@@ -49,3 +49,18 @@ chart labels/units, empty states, and the per-role pages described in the brief.
 No physical sensors; no voice transcription; no Merkle root (receipts checked one by one); no deficit
 forecast; agent needs langgraph/mcp/scikit-learn and runs in offline/template mode without an LLM key;
 347 municipalities have no coordinates; map tiles need internet; a browser refresh ends the session.
+
+## Status after the fixes (same day)
+
+| Item | Status |
+|---|---|
+| Incorrect 1: unused cooperative field | removed from the sign-up form |
+| Incorrect 2: terms not recorded | `terms_accepted_at` + `terms_version` stored at sign-up; the version is shown on the form |
+| Incorrect 3: service option always shown | hidden unless demo mode or `DASHBOARD_SHOW_SERVICE_ACCOUNTS=1` |
+| Incorrect 4: missing KPI shown as 0 | tiles read "Données indisponibles" |
+| Incorrect 5: blockchain wording, tall hero | wording says only confirmed settlements are on-chain; two-column sign-in page |
+| Incorrect 6: role wording | labels and descriptions follow the agreed text |
+| Incomplete 1: no contractor interface | "Mes chantiers" page, assigned projects only; verified milestones locked server-side |
+| Incomplete 2: no staff/service workflow | requests + approval, bootstrap, service expiry/rotation/revocation (see `dashboard-platform.md`) |
+| Incomplete 3: maps drop municipalities | the national map lists the communes it cannot place |
+| Incomplete 4: forms usable while backend down | every form disabled, with a retry button |
