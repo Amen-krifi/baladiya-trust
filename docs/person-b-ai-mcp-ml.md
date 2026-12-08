@@ -1,7 +1,7 @@
 # Person B: AI, MCP and Machine Learning
 
 Owner: Person B. Code: [`agent/`](../agent/), [`mcp_server/`](../mcp_server/), [`ml/`](../ml/).
-Tests: 133 in [`tests/`](../tests/) (see the end of this page).
+Tests: 150 in [`tests/`](../tests/) (see the end of this page).
 
 The one rule behind everything here: **the AI recommends, a human decides.** The agent runs as the
 `AGENT_SERVICE` account. It can compute, explain and save its results, but it can never approve a
@@ -103,6 +103,7 @@ restart and can be approved hours later from another process; in-memory otherwis
 | Tool | `estimate_public_work_cost(category, quantity, municipality_code)` | Cost range with confidence |
 | Tool | `check_tranche_against_progress(project_id)` | ML check: `HOLD_NEXT_TRANCHE`, `NEEDS_HUMAN_REVIEW` or `NO_OBJECTION` |
 | Tool | `check_budget_envelope(municipality_code, amount_tnd)` | Can the envelope afford it? |
+| Tool | `forecast_project_completion(project_id)` | ML forecast: predicted completion date, `ON_TRACK` / `AT_RISK` / `LATE` / `STALLED` vs the target end date (also included in `check_tranche_against_progress`) |
 | Prompt | `auditor_briefing(tool_result_json, language)` | Template for the auditor summary |
 
 Data source: `BALADIYA_MCP_DATA=demo` (built-in Sbeitla/Monastir data, default) or `django`
@@ -119,7 +120,7 @@ Try it without the Inspector: `python -m mcp_server.demo_client`.
 | `PublicWorksCostEstimator` | [`cost_estimator.py`](../agent/skills/cost_estimator.py) | Illustrative unit costs (`illustrative_v1`), +10 % for interior governorates, range ±20/35/60 % by confidence. |
 | `ZKSoulboundResidencyVoterSkill` | [`zk_soulbound_residency_voter.py`](../agent/skills/zk_soulbound_residency_voter.py) | 8 checks using Person C's commitments: credential valid for the round's municipality, not revoked, per-round/proposal nullifier not used. Fails closed (`PENDING` if the chain is down). Honest: commitments + nullifiers, **not** a zero-knowledge proof. |
 
-## 5. Machine learning: anomaly detection
+## 5. Machine learning: anomaly detection and forecasting
 
 [`ml/`](../ml/), thresholds in [`ml/config.py`](../ml/config.py), report in [`ml_eval_report.md`](ml_eval_report.md)
 (`python -m ml.evaluate`, synthetic labelled data).
@@ -128,8 +129,17 @@ Try it without the Inspector: `python -m mcp_server.demo_client`.
   rolling z-score (> 4), IsolationForest (contamination 0.03). Combined: **P 0.962, R 0.81, F1 0.879**.
 * **Sybil vote detector**: burst rule + IsolationForest on 4 features (account age, burst size, share of new accounts, share of identical amounts); no participant id is stored in the anomaly. Combined:
   **P 0.961, R 0.881, F1 0.919**, and **0 false alarms** on a legitimate community-meeting burst.
+* **Held-out check**: IsolationForest is also trained on one synthetic dataset and scored on a new one it
+  never saw (different seeds). Combined F1 stays at **0.847** (works) and **0.832** (votes). The report shows
+  TP / FP / FN / TN and a confusion matrix for each detector.
 * Every anomaly is saved `OPEN` for human review (Person A forces it for `AGENT_SERVICE`). The
   detector never blocks money by itself; it only informs the recommendation.
+* **Progress forecaster** ([`ml/forecast.py`](../ml/forecast.py)): straight-line pace fitted on the last 6
+  inspections, extended to 100 %, compared with `WorkProject.target_end_date` ->
+  `ON_TRACK` / `AT_RISK` (late by up to 14 days) / `LATE` / `STALLED` / `COMPLETED`. Time-split backtest on a
+  separate seed: predicting progress 4 weeks ahead, **MAE 4.24 points vs 29.4** for the "nothing changes"
+  baseline. Exposed as the MCP tool `forecast_project_completion`, inside `check_tranche_against_progress`,
+  and as a dashed projection on the dashboard's *Public works* page. Advisory only.
 
 ## 6. Integration with Person A and Person C
 
@@ -150,6 +160,20 @@ run = run_agent("TRANCHE_RELEASE_REQUEST", project_id)          # -> WAITING_HUM
 done = decide(run["thread_id"], request.user, "APPROVED", "Photos and GPS checked.")
 # -> outcome SETTLEMENT_REQUESTED, approval_record_id, settlement SETTLEMENT_PENDING
 ```
+
+The same two steps over REST (JWT of a `REGIONAL_AUDITOR` of the municipality, or a `NATIONAL_ADMIN`):
+
+```http
+POST /api/v1/agent-executions/run/
+{"trigger_type": "TRANCHE_RELEASE_REQUEST", "target_id": "<project uuid>"}
+-> 201 {"agent_execution_id": "...", "status": "WAITING_HUMAN", "recommendation": {...}}
+
+POST /api/v1/agent-executions/<agent_execution_id>/decide/
+{"decision": "APPROVED", "reason": "Photos and GPS checked."}
+-> 200 {"outcome": "SETTLEMENT_REQUESTED", "approval_record_id": "...", "settlement": {...}}
+```
+
+`AGENT_SERVICE` and citizens get `403`, another municipality's auditor gets `404`, a second decision gets `409`.
 
 ## 7. How to run
 
@@ -181,14 +205,16 @@ Environment (`.env`, never committed): `GROQ_API_KEY`, `GROQ_MODEL` (default `op
 |---|---|---|
 | `test_quadratic_funding_math.py` | 12 | formula, cap, rounding, rejections |
 | `test_darja_proposal_clusterer.py` | 31 | normalisation, language, topics, duplicates, clusters |
-| `test_ml_anomaly.py` | 13 | rules, z-score, IsolationForest, sybil bursts |
+| `test_ml_anomaly.py` | 15 | rules, z-score, IsolationForest, sybil bursts, held-out evaluation, confusion matrix |
 | `test_mcp_server.py` | 11 | resources, tools, prompt, errors through a real MCP client |
 | `test_zk_soulbound_residency_voter.py` | 15 | 8 checks, revocation, nullifier reuse, fail closed |
 | `test_langgraph_agent.py` | 21 | plan validation, re-plan, interrupt/resume, roles, Postgres checkpoint |
 | `test_persistence.py` | 11 | saving through Person A's services, redaction, QF cross-check |
 | `test_mcp_django_repository.py` | 9 | MCP tools on Person A's database |
 | `test_agent_service.py` | 10 | full story: hold, approval record, settlement, AI refused |
-| **Total** | **133** | (the Postgres checkpoint test needs `AGENT_TEST_POSTGRES_URL`) |
+| `test_agent_api.py` | 7 | REST run / decide: roles, municipal scoping, validation, full story, decide once |
+| `test_forecast.py` | 8 | pace, completion date, late/at-risk thresholds, stalled, backtest vs baseline, MCP tool |
+| **Total** | **150** | (the Postgres checkpoint test needs `AGENT_TEST_POSTGRES_URL`) |
 
 ## 9. Limitations
 

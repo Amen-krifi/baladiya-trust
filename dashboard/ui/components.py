@@ -160,6 +160,9 @@ STATUS_KIND = {
     "CHAIN_UNAVAILABLE": "serious",
     # funding rounds
     "CLOSED": "neutral", "CALCULATED": "aqua", "FINALIZED": "good",
+    # completion forecast (ml/forecast.py)
+    "ON_TRACK": "good", "AT_RISK": "warning", "LATE": "serious", "STALLED": "critical",
+    "NO_TARGET_DATE": "neutral", "INSUFFICIENT_DATA": "neutral",
 }
 KIND_ICON = {"good": "✓", "warning": "!", "serious": "▲", "critical": "✕", "info": "•",
              "neutral": "•", "violet": "◆", "aqua": "●"}

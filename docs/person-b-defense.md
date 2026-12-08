@@ -23,14 +23,15 @@ The agent itself can never approve: it runs as `AGENT_SERVICE`, and I tested tha
 | Component | Evidence |
 |---|---|
 | Cyclic LangGraph agent: plan-and-solve, ReAct loop, policy gate with re-planning, human gate with `interrupt`, PostgreSQL checkpoints | `agent/langgraph_agent.py`, 21 tests |
-| MCP server `BaladiyaTreasuryMCP`: 4 resources, 5 read-only tools, 1 prompt | `mcp_server/`, 11 + 9 tests, `python -m mcp_server.demo_client` |
+| MCP server `BaladiyaTreasuryMCP`: 4 resources, 6 read-only tools, 1 prompt | `mcp_server/`, 11 + 9 tests, `python -m mcp_server.demo_client` |
 | Quadratic funding skill matching Person A's cross-check | 12 tests + `test_qf_tool_on_real_round_is_accepted_by_person_a` |
 | Darja / Arabizi / French clusterer and cost estimator | 31 tests |
 | Residency voter using Person C's commitments and nullifiers | 15 tests |
+| Progress forecaster (completion date, delay vs target) | `ml/forecast.py`, 8 tests, backtest MAE 4.24 points vs 29.4 for the naive baseline |
 | Works and sybil anomaly detectors | 13 tests, `docs/ml_eval_report.md` (F1 0.879 and 0.919) |
 | Integration through Person A's services, real approval and settlement | 30 tests, `python -m agent.service demo` |
 
-Total: 133 tests. Live demo: `python -m agent.service demo` (HOLD, wait, AI refused, approval -> settlement pending).
+Total: 150 tests. Live demo: `python -m agent.service demo` (HOLD, wait, AI refused, approval -> settlement pending).
 
 ## 3. Design decisions and why
 
@@ -78,7 +79,13 @@ character n-grams, which works well with spelling variations.
 
 **How good is the anomaly detection?**
 On labelled synthetic data: works F1 0.879 (precision 0.962), votes F1 0.919, and no false alarm on a
-legitimate community meeting. It is synthetic data, so real data would change the numbers.
+legitimate community meeting. Trained on one dataset and tested on another it never saw, F1 is still 0.847
+(works) and 0.832 (votes); the report has the full confusion matrix. It is synthetic data, so real data would
+change the numbers.
+
+**Can an auditor use the agent without the command line?**
+Yes: `POST /api/v1/agent-executions/run/` starts it and `POST /api/v1/agent-executions/{id}/decide/` records the
+human decision. Both check the role and the municipality; the AI service account gets 403 (`tests/test_agent_api.py`).
 
 **What happens if Groq is down?**
 `get_llm()` falls back to Ollama, then to no LLM. The planner and summary use templates; results are identical.

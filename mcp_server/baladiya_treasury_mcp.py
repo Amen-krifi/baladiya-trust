@@ -43,6 +43,7 @@ from agent.skills.cost_estimator import PublicWorksCostEstimator
 from agent.skills.darja_proposal_clusterer import DarjaProposalClustererSkill
 from agent.skills.quadratic_funding_math import QuadraticFundingMathSkill
 from ml import config as ml_config
+from ml.forecast import ProgressForecaster
 from ml.works_detector import WorksAnomalyDetector
 from mcp_server.treasury_data import get_repository
 
@@ -203,8 +204,22 @@ def check_tranche_against_progress(project_id: str) -> dict:
         "recommendation": recommendation, "reason": reason,
         "next_tranche": next_tranche,
         "anomaly_events": events,             # AnomalyEvent-shaped, review_status OPEN
+        "forecast": ProgressForecaster().forecast(inspections, project.get("target_end_date"), project_id),
         "advisory_only": True,
     }
+
+
+@mcp.tool(annotations=READ_ONLY)
+def forecast_project_completion(project_id: str) -> dict:
+    """Forecast when a public work will be finished at its current pace, and whether it is late.
+
+    Linear pace fitted on the last inspections (ml/forecast.py), compared with the project's
+    target end date: ON_TRACK, AT_RISK, LATE, STALLED, COMPLETED or INSUFFICIENT_DATA. Advisory only.
+    """
+    project = _require(repo.get_project(project_id), "project", project_id)
+    result = ProgressForecaster().forecast(repo.list_inspections(project_id), project.get("target_end_date"),
+                                           project_id)
+    return {"title": project["title"], **result}
 
 
 @mcp.tool(annotations=READ_ONLY)

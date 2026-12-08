@@ -23,7 +23,9 @@ from apps.api.filters import (
     WorkProjectFilter,
 )
 from apps.api.serializers import (
+    AgentDecisionSerializer,
     AgentExecutionSerializer,
+    AgentRunSerializer,
     AnomalyEventSerializer,
     AnomalyReviewSerializer,
     ApprovalCreateSerializer,
@@ -729,7 +731,7 @@ class AnomalyEventViewSet(viewsets.ModelViewSet):
 
 
 class AgentExecutionViewSet(viewsets.ReadOnlyModelViewSet):
-    """GET/POST /api/v1/agent-executions/ and step/completion service actions."""
+    """GET/POST /api/v1/agent-executions/, step/completion service actions, and run/decide (Person B)."""
 
     serializer_class = AgentExecutionSerializer
     permission_classes = [(IsRegionalAuditor | IsAgentService)]
@@ -758,6 +760,58 @@ class AgentExecutionViewSet(viewsets.ReadOnlyModelViewSet):
         payload = {**request.data, "agent_execution_id": execution.id}
         dto = complete_agent_execution(CompleteAgentExecutionInput(**payload), request.user)
         return Response(dto.model_dump(mode="json"), status=status.HTTP_200_OK)
+
+    # ---- Person B: drive the LangGraph agent from the API (human-in-the-loop) ----------------------
+    @action(detail=False, methods=["post"], url_path="run", permission_classes=[IsRegionalAuditor])
+    def run(self, request):
+        """POST /api/v1/agent-executions/run/ — start the agent; it recommends and pauses for a human.
+
+        Allowed: REGIONAL_AUDITOR (own municipality) or NATIONAL_ADMIN. The run itself acts as
+        AGENT_SERVICE and can never approve anything.
+        """
+        serializer = AgentRunSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        from agent.service import run_agent, target_municipality_code  # heavy imports: load on first use
+
+        try:
+            code = data.get("municipality_code") or target_municipality_code(
+                data["trigger_type"], data.get("target_id"))
+        except ValueError as exc:
+            raise exceptions.NotFound(str(exc))
+        user = request.user
+        if user.role != UserRole.NATIONAL_ADMIN:
+            own = getattr(user.municipality, "code", None)
+            if not own or own.upper() != str(code).upper():
+                raise exceptions.PermissionDenied("You can only run the agent for your own municipality.")
+        try:
+            out = run_agent(data["trigger_type"], data.get("target_id"), code, data.get("citizen_text"))
+        except ValueError as exc:
+            raise exceptions.ValidationError({"detail": str(exc)})
+        return Response(out, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path="decide", permission_classes=[IsRegionalAuditor])
+    def decide(self, request, pk=None):
+        """POST /api/v1/agent-executions/{id}/decide/ — a HUMAN approves or rejects a paused run.
+
+        For a tranche, APPROVED creates Person A's ApprovalRecord and a SETTLEMENT_PENDING record.
+        """
+        execution = self.get_object()  # municipality scoping (404 outside the auditor's municipality)
+        serializer = AgentDecisionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        from agent.service import decide as agent_decide
+
+        try:
+            out = agent_decide(execution.thread_id, request.user, data["decision"], data["reason"],
+                               data.get("approved_amount_tnd"))
+        except PermissionError as exc:
+            raise exceptions.PermissionDenied(str(exc))
+        except ValueError as exc:
+            if "not waiting" in str(exc):
+                return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
+            raise exceptions.ValidationError({"detail": str(exc)})
+        return Response(out, status=status.HTTP_200_OK)
 
 
 class ApprovalRecordViewSet(viewsets.ModelViewSet):

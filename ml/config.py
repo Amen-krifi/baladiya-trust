@@ -20,3 +20,9 @@ NEW_ACCOUNT_DAYS = 2.0      # ... made mostly by accounts younger than this ...
 NEW_ACCOUNT_SHARE = 0.7     # ... (at least 70 % of the burst) -> SYBIL_BURST
 SAME_AMOUNT_SHARE = 0.8     # identical amounts in the burst make it more suspicious
 VOTE_IF_CONTAMINATION = 0.03
+
+# ---------------------------------------------------------------- forecast (progress pace -> completion date)
+FORECAST_WINDOW = 6                 # fit the pace on the last N inspections of the project
+FORECAST_MIN_POINTS = 3             # fewer inspections -> INSUFFICIENT_DATA
+FORECAST_STALL_PACE_PCT_PER_DAY = 0.05   # under ~0.35 points/week the works are considered STALLED
+FORECAST_LATE_DAYS = 14             # predicted delay up to this many days -> AT_RISK, beyond -> LATE

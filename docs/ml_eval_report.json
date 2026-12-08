@@ -15,7 +15,11 @@
     "NEW_ACCOUNT_DAYS": 2.0,
     "NEW_ACCOUNT_SHARE": 0.7,
     "SAME_AMOUNT_SHARE": 0.8,
-    "VOTE_IF_CONTAMINATION": 0.03
+    "VOTE_IF_CONTAMINATION": 0.03,
+    "FORECAST_WINDOW": 6,
+    "FORECAST_MIN_POINTS": 3,
+    "FORECAST_STALL_PACE_PCT_PER_DAY": 0.05,
+    "FORECAST_LATE_DAYS": 14
   },
   "works": {
     "rows": 1117,
@@ -98,5 +102,67 @@
       "SYBIL_RING": 1.0
     },
     "community_meeting_false_alarms": 0
+  },
+  "holdout": {
+    "train_seeds": {
+      "works": 7,
+      "votes": 11
+    },
+    "test_seeds": {
+      "works": 23,
+      "votes": 29
+    },
+    "works": {
+      "rows": 1121,
+      "true_anomalies": 63,
+      "isolation_forest_only": {
+        "precision": 1.0,
+        "recall": 0.46,
+        "f1": 0.63,
+        "tp": 29,
+        "fp": 0,
+        "fn": 34,
+        "tn": 1058
+      },
+      "combined": {
+        "precision": 0.909,
+        "recall": 0.794,
+        "f1": 0.847,
+        "tp": 50,
+        "fp": 5,
+        "fn": 13,
+        "tn": 1053
+      }
+    },
+    "votes": {
+      "rows": 3074,
+      "true_anomalies": 55,
+      "isolation_forest_only": {
+        "precision": 0.81,
+        "recall": 0.855,
+        "f1": 0.832,
+        "tp": 47,
+        "fp": 11,
+        "fn": 8,
+        "tn": 3008
+      },
+      "combined": {
+        "precision": 0.81,
+        "recall": 0.855,
+        "f1": 0.832,
+        "tp": 47,
+        "fp": 11,
+        "fn": 8,
+        "tn": 3008
+      }
+    }
+  },
+  "forecast": {
+    "projects_evaluated": 52,
+    "horizon_weeks": 4,
+    "history_share": 0.6,
+    "mae_pp": 4.24,
+    "baseline_last_value_mae_pp": 29.4,
+    "within_5pp_share": 0.615
   }
 }

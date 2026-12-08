@@ -118,6 +118,18 @@ def _save_works_anomalies(project_id: str) -> list[dict]:
 
 
 # ------------------------------------------------------------------ public API
+def target_municipality_code(trigger_type: str, target_id: str | None) -> str:
+    """Municipality of the round / project the agent would work on (used for API scoping)."""
+    repo = _use_django_data()
+    found = None
+    if target_id:
+        found = (repo.get_funding_round(str(target_id)) if trigger_type == FUNDING_ROUND_CLOSED
+                 else repo.get_project(str(target_id)))
+    if found is None:
+        raise ValueError(f"{trigger_type}: unknown target {target_id!r}")
+    return found["municipality_code"]
+
+
 def run_agent(trigger_type: str, target_id: str | None = None, municipality_code: str | None = None,
               citizen_text: str | None = None, thread_id: str | None = None, llm=_AUTO) -> dict:
     """Start the agent on real data. Returns WAITING_HUMAN (round / tranche) or COMPLETED (citizen)."""
@@ -125,12 +137,7 @@ def run_agent(trigger_type: str, target_id: str | None = None, municipality_code
     if trigger_type not in (FUNDING_ROUND_CLOSED, TRANCHE_RELEASE_REQUEST, CITIZEN_PROPOSAL):
         raise ValueError(f"unknown trigger_type {trigger_type!r}")
     if trigger_type != CITIZEN_PROPOSAL and not municipality_code:
-        repo = mcp_server_module.repo
-        found = (repo.get_funding_round(target_id) if trigger_type == FUNDING_ROUND_CLOSED
-                 else repo.get_project(target_id))
-        if found is None:
-            raise ValueError(f"{trigger_type}: unknown target {target_id!r}")
-        municipality_code = found["municipality_code"]
+        municipality_code = target_municipality_code(trigger_type, target_id)
     request = {"trigger_type": trigger_type, "target_id": str(target_id) if target_id else None,
                "municipality_code": municipality_code, "thread_id": thread_id or f"agent-{uuid.uuid4()}"}
     if trigger_type == CITIZEN_PROPOSAL:

@@ -41,7 +41,8 @@ async def test_server_exposes_resources_tools_and_prompt():
         resources = {str(r.uri) for r in (await client.list_resources()).resources}
         prompts = {p.name for p in (await client.list_prompts()).prompts}
     assert set(tools) == {"calculate_quadratic_funding", "cluster_round_proposals", "estimate_public_work_cost",
-                          "check_tranche_against_progress", "check_budget_envelope"}
+                          "check_tranche_against_progress", "check_budget_envelope",
+                          "forecast_project_completion"}
     assert all(t.annotations.read_only_hint for t in tools.values())        # nothing writes or pays
     assert templates == {"baladiya://municipality/{municipality_code}/budget-envelope",
                          "baladiya://funding-round/{round_id}",

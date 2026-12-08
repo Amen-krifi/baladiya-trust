@@ -27,7 +27,7 @@ from blockchain import (
     WrongChainError,
 )
 from blockchain.config import DEFAULT_ABI_PATH, LedgerConfig
-from blockchain.deploy import load_artifact
+from blockchain.deploy import forge_binary, load_artifact
 from blockchain.ids import settlement_id_from_key, to_hex32, uuid_to_bytes32
 
 COMMITMENT = "0x" + "ab" * 32
@@ -69,6 +69,10 @@ def test_missing_abi_file_is_rejected(anvil_url, deployment, tmp_path):
 
 
 def test_committed_abi_matches_compiled_contract():
+    try:
+        forge_binary()
+    except FileNotFoundError:
+        pytest.skip("Foundry forge not installed (needed to compile the contract)")
     assert json.loads(DEFAULT_ABI_PATH.read_text(encoding="utf-8")) == load_artifact()[0]
 
 

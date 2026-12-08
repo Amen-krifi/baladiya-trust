@@ -9,6 +9,7 @@ from pathlib import Path
 from sklearn.metrics import confusion_matrix, f1_score, precision_score, recall_score
 
 from . import config as C
+from .forecast import backtest
 from .synthetic import make_votes_dataset, make_works_dataset
 from .vote_detector import SybilVoteDetector
 from .works_detector import WorksAnomalyDetector
@@ -55,17 +56,49 @@ def evaluate() -> dict:
         "community_meeting_false_alarms": int(votes.loc[votes["participant_id"].str.startswith("M"),
                                                         "is_anomaly"].sum()),
     }
+    # held-out: IsolationForest learns "normal" on the training seed, is scored on a NEW seed it never saw
+    works_train, works_test = make_works_dataset(seed=7), make_works_dataset(seed=23)
+    votes_train, votes_test = make_votes_dataset(seed=11), make_votes_dataset(seed=29)
+    wt = WorksAnomalyDetector().score(works_test, fit_on=works_train)
+    vt = SybilVoteDetector().score(votes_test, fit_on=votes_train)
+    holdout_report = {
+        "train_seeds": {"works": 7, "votes": 11}, "test_seeds": {"works": 23, "votes": 29},
+        "works": {"rows": len(wt), "true_anomalies": int(wt["label"].sum()),
+                  "isolation_forest_only": metrics(wt["label"], wt["iforest_outlier"]),
+                  "combined": metrics(wt["label"], wt["is_anomaly"])},
+        "votes": {"rows": len(vt), "true_anomalies": int(vt["label"].sum()),
+                  "isolation_forest_only": metrics(vt["label"], vt["iforest_outlier"]),
+                  "combined": metrics(vt["label"], vt["is_anomaly"])},
+    }
+
+    # forecast: time-split backtest on a DIFFERENT seed than the detector data (no look-ahead)
+    forecast_report = backtest(make_works_dataset(seed=101), horizon_weeks=4)
+
     thresholds = {k: v for k, v in vars(C).items() if k.isupper()}
-    return {"thresholds": thresholds, "works": works_report, "votes": votes_report}
+    return {"thresholds": thresholds, "works": works_report, "votes": votes_report,
+            "holdout": holdout_report, "forecast": forecast_report}
 
 
 def to_markdown(r: dict) -> str:
     def table(section, rows):
-        out = ["| Method | Precision | Recall | F1 | TP | FP | FN |", "|---|---|---|---|---|---|---|"]
+        out = ["| Method | Precision | Recall | F1 | TP | FP | FN | TN |", "|---|---|---|---|---|---|---|---|"]
+        src = r
+        for key in section.split("."):
+            src = src[key]
         for name in rows:
-            m = r[section][name]
-            out.append(f"| {name} | {m['precision']} | {m['recall']} | {m['f1']} | {m['tp']} | {m['fp']} | {m['fn']} |")
+            m = src[name]
+            out.append(f"| {name} | {m['precision']} | {m['recall']} | {m['f1']} | {m['tp']} | {m['fp']} | {m['fn']} "
+                       f"| {m['tn']} |")
         return "\n".join(out)
+
+    def confusion(section, name):
+        src = r
+        for key in section.split("."):
+            src = src[key]
+        m = src[name]
+        return "\n".join(["| | predicted anomaly | predicted normal |", "|---|---|---|",
+                          f"| **actual anomaly** | {m['tp']} (TP) | {m['fn']} (FN) |",
+                          f"| **actual normal** | {m['fp']} (FP) | {m['tn']} (TN) |"])
 
     w, v = r["works"], r["votes"]
     return "\n".join([
@@ -82,12 +115,44 @@ def to_markdown(r: dict) -> str:
         "Recall by anomaly kind: " + ", ".join(f"{k} {x}" for k, x in v["recall_by_anomaly_kind"].items()),
         f"False alarms on the legitimate community-meeting burst: {v['community_meeting_false_alarms']}",
         "",
+        "Confusion matrix, combined works detector:",
+        "",
+        confusion("works", "combined"),
+        "",
+        "Confusion matrix, combined sybil detector:",
+        "",
+        confusion("votes", "combined"),
+        "",
+        "## Held-out check (no training on the test data)",
+        f"IsolationForest learns normal behaviour on one synthetic dataset (works seed "
+        f"{r['holdout']['train_seeds']['works']}, votes seed {r['holdout']['train_seeds']['votes']}) and is scored "
+        f"on a NEW dataset it never saw (works seed {r['holdout']['test_seeds']['works']}, votes seed "
+        f"{r['holdout']['test_seeds']['votes']}). Rules and z-score have no training step.",
+        "",
+        f"Works ({r['holdout']['works']['rows']} inspections, {r['holdout']['works']['true_anomalies']} true anomalies):",
+        "",
+        table("holdout.works", ["isolation_forest_only", "combined"]),
+        "",
+        f"Votes ({r['holdout']['votes']['rows']} contributions, {r['holdout']['votes']['true_anomalies']} true sybil votes):",
+        "",
+        table("holdout.votes", ["isolation_forest_only", "combined"]),
+        "",
+        f"## Progress forecaster (linear pace on the last {r['thresholds']['FORECAST_WINDOW']} inspections)",
+        f"Time-split backtest on {r['forecast']['projects_evaluated']} normal projects (seed 101): history = first "
+        f"{int(r['forecast']['history_share'] * 100)} % of inspections, predict progress {r['forecast']['horizon_weeks']} weeks later.",
+        "",
+        "| Method | MAE (points) | Within 5 points |",
+        "|---|---|---|",
+        f"| linear pace forecast | {r['forecast']['mae_pp']} | {r['forecast']['within_5pp_share']} |",
+        f"| baseline: last value | {r['forecast']['baseline_last_value_mae_pp']} | - |",
+        "",
         "## Limitations",
         "- The data is synthetic: real municipal data would change the numbers. Thresholds are in ml/config.py.",
         "- Rules only see one signal at a time; IsolationForest sees combinations but is less explainable.",
         "- A slow, careful sybil ring is harder to catch than a burst: it relies on the new-account signal.",
         "- GPS can be spoofed: a location inside the radius is a signal, never a proof of completed works.",
         "- Every anomaly is OPEN for human review: the detector never blocks money by itself.",
+        "- The forecaster assumes a constant pace; weather, permits or a new crew change it. It is advisory only.",
     ])
 
 

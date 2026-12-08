@@ -129,6 +129,7 @@ class DjangoTreasuryRepository(TreasuryRepository):
             "proposal_id": str(p.proposal_id) if p.proposal_id else None, "title": p.title,
             "contractor_name": p.contractor_name, "contract_value_tnd": _money(p.contract_value_tnd),
             "worksite_radius_meters": p.worksite_radius_meters, "status": p.status,
+            "target_end_date": p.target_end_date.isoformat() if p.target_end_date else None,
             "tranches": [{"id": str(t.id), "milestone_sequence": t.milestone.sequence_number,
                           "milestone_title": t.milestone.title, "amount_tnd": _money(t.amount_tnd),
                           "settled_amount_tnd": _money(t.settled_amount_tnd),
