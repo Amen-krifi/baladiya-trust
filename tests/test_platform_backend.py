@@ -330,3 +330,32 @@ def test_agent_status_never_leaks_keys(town, monkeypatch):
     assert r.status_code == 200 and r.data["llm_provider"] == "groq"
     assert "gsk_secret_value" not in str(r.data)
     assert APIClient().get("/api/v1/agent/status/").status_code == 401
+
+
+# ------------------------------------------------------------------ data commands
+def test_load_municipalities_adds_all_350_once_and_skips_existing(town):
+    from django.core.management import call_command
+    Municipality.objects.create(code="TN-DEMO-SBT", name="Sbeitla (demo)", governorate="Kasserine")
+    before = Municipality.objects.count()  # Tunis, Sfax and the demo Sbeitla already exist
+    call_command("load_municipalities", "--apply")
+    assert Municipality.objects.count() == before + 350 - 3
+    assert not Municipality.objects.filter(name="Sbeïtla").exists()
+    assert Municipality.objects.filter(governorate="Kébili", name="Douz").exists()
+    assert Municipality.objects.values("governorate").distinct().count() == 24
+    call_command("load_municipalities", "--apply")
+    assert Municipality.objects.count() == before + 347
+    r = APIClient().get("/api/auth/municipalities/")
+    assert r.status_code == 200 and len(r.data) == before + 347
+
+
+def test_repair_text_encoding_fixes_double_encoded_text_only(town):
+    from django.core.management import call_command
+    broken = "Réseau d'eau cité".encode("utf-8").decode("cp1252")
+    town["proposal"].title, town["proposal"].description = broken, "Déjà correct"
+    town["proposal"].save()
+    call_command("repair_text_encoding")  # dry run changes nothing
+    town["proposal"].refresh_from_db()
+    assert town["proposal"].title == broken
+    call_command("repair_text_encoding", "--apply")
+    town["proposal"].refresh_from_db()
+    assert town["proposal"].title == "Réseau d'eau cité" and town["proposal"].description == "Déjà correct"

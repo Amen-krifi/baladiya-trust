@@ -49,11 +49,17 @@ def render():
             ui.note("🧑‍⚖️ <b>Advisory only.</b> This recommendation changes nothing until an authorized human "
                     "records a decision in the approvals log.")
         if rec:
-            conf = float(rec.get("confidence", 0) or 0)
+            raw = rec.get("confidence")
+            try:
+                conf = float(raw or 0)
+            except (TypeError, ValueError):
+                conf = None  # the live agent records a word (LOW/MEDIUM/HIGH), not a number
             ui.html(f'<div class="bt-card" style="margin-top:10px;border-color:rgba(0,168,136,0.35)">'
                     f'<div class="t">💡 Recommendation</div><div class="d">{ui.e(rec.get("summary", ""))}</div>'
-                    f'<div class="bt-row m" style="margin-top:10px"><span style="flex:none">Confidence {conf * 100:.0f}%</span>'
-                    f'<div style="flex:1;margin-left:10px">{ui.progress(conf)}</div></div></div>')
+                    f'<div class="bt-row m" style="margin-top:10px"><span style="flex:none">Confidence '
+                    f'{data.confidence_label(raw)}</span>'
+                    f'<div style="flex:1;margin-left:10px">{ui.progress(conf) if conf is not None else ""}</div>'
+                    f'</div></div>')
         if run["error_message"]:
             ui.html(ui.card("Run stopped", "error reported by the agent", run["error_message"], ui.pill("failed", "critical", "✕")))
         ui.section("Trace", "graph nodes in the order they ran")

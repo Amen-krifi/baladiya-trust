@@ -107,11 +107,10 @@ def _history(runs):
         "Fil": runs["thread_id"], "Déclencheur": runs["trigger_type"], "Statut": runs["status"],
         "Décision humaine": runs["approval_state"],
         "Fournisseur LLM": rec.apply(lambda r: r.get("plan_source") or r.get("llm_provider") or "non enregistré"),
-        "Confiance": rec.apply(lambda r: float(r.get("confidence") or 0)),
+        "Confiance": rec.apply(lambda r: data.confidence_label(r.get("confidence"))),
         "Créée": runs["started_at"], "Recommandation": rec.apply(lambda r: r.get("summary", "")),
     }).sort_values("Créée", ascending=False)
     st.dataframe(table, hide_index=True, width="stretch", column_config={
-        "Confiance": st.column_config.ProgressColumn(format="%.2f", min_value=0, max_value=1),
         "Créée": st.column_config.DatetimeColumn(format="DD/MM/YYYY HH:mm")})
 
 
@@ -219,7 +218,7 @@ def render_approvals():
                          f"{ui.money(amount) if amount else ''} · {data.time_ago(r.started_at)}"):
             st.markdown(f"**Opération** `{r.thread_id}` · commune {munis.get(r.municipality, '—')}  \n"
                         f"**Recommandation IA** : {rec.get('summary', '—')}  \n"
-                        f"**Verdict** : {rec.get('verdict', '—')} · confiance {float(rec.get('confidence') or 0) * 100:.0f}%  \n"
+                        f"**Verdict** : {rec.get('verdict', '—')} · confiance {data.confidence_label(rec.get('confidence'))}  \n"
                         f"**Rôle requis** : {rec.get('required_role', 'REGIONAL_AUDITOR ou NATIONAL_ADMIN')} · "
                         f"seuil : {rec.get('threshold_tnd', rec.get('policy', '—'))}")
             if rec.get("evidence") or rec.get("reasons"):

@@ -1,0 +1,500 @@
+{
+ "source": "https://fr.wikipedia.org/wiki/Liste_des_municipalit%C3%A9s_de_Tunisie",
+ "note": "Names as written on the source page. iso_code is ISO 3166-2:TN. No coordinates: the map skips municipalities without a center until one is set.",
+ "governorates": [
+  {
+   "iso_code": "TN-11",
+   "governorate": "Tunis",
+   "municipalities": [
+    "Tunis",
+    "Sidi Hassine",
+    "La Marsa",
+    "Le Kram",
+    "Le Bardo",
+    "La Goulette",
+    "Carthage",
+    "Sidi Bou Saïd"
+   ]
+  },
+  {
+   "iso_code": "TN-12",
+   "governorate": "Ariana",
+   "municipalities": [
+    "La Soukra",
+    "Ariana",
+    "Raoued",
+    "Mnihla",
+    "Ettadhamen",
+    "Kalâat el-Andalous",
+    "Sidi Thabet"
+   ]
+  },
+  {
+   "iso_code": "TN-13",
+   "governorate": "Ben Arous",
+   "municipalities": [
+    "El Mourouj",
+    "Ben Arous",
+    "Mohamedia",
+    "Radès",
+    "Fouchana",
+    "Hammam Lif",
+    "Bou Mhel el-Bassatine",
+    "Ezzahra",
+    "Hammam Chott",
+    "Mornag",
+    "Naassen",
+    "Mégrine",
+    "Khalidia"
+   ]
+  },
+  {
+   "iso_code": "TN-14",
+   "governorate": "Manouba",
+   "municipalities": [
+    "La Manouba",
+    "Douar Hicher",
+    "Oued Ellil",
+    "Djedeida",
+    "Tebourba",
+    "Den Den",
+    "Mornaguia",
+    "El Bassatine",
+    "Borj El Amri",
+    "El Batan"
+   ]
+  },
+  {
+   "iso_code": "TN-21",
+   "governorate": "Nabeul",
+   "municipalities": [
+    "Hammamet",
+    "Nabeul",
+    "Kélibia",
+    "Dar Chaâbane",
+    "Menzel Temime",
+    "Korba",
+    "Soliman",
+    "Grombalia",
+    "Fondouk Jedid-Seltene",
+    "Takelsa",
+    "Béni Khiar",
+    "Menzel Bouzelfa",
+    "Béni Khalled",
+    "Tazougrane-Boukrim-Zaouiet El Mgaies",
+    "Chrifet-Boucharray",
+    "Bou Argoub",
+    "El Haouaria",
+    "Tazarka",
+    "Hammam Ghezèze",
+    "Zaouiet Djedidi",
+    "El Maâmoura",
+    "Korbous",
+    "Somâa",
+    "Azmour",
+    "Dar Allouch",
+    "Menzel Horr",
+    "El Mida"
+   ]
+  },
+  {
+   "iso_code": "TN-22",
+   "governorate": "Zaghouan",
+   "municipalities": [
+    "El Fahs",
+    "Zaghouan",
+    "Saouaf",
+    "El Amaiem",
+    "Zriba",
+    "Bir Mcherga",
+    "Nadhour",
+    "Djebel Oust"
+   ]
+  },
+  {
+   "iso_code": "TN-23",
+   "governorate": "Bizerte",
+   "municipalities": [
+    "Bizerte",
+    "Menzel Bourguiba",
+    "Mateur",
+    "Joumine",
+    "Ras Jebel",
+    "Ghezala",
+    "Menzel Jemil",
+    "Tinja",
+    "Utique",
+    "Menzel Abderrahmane",
+    "El Hachachna",
+    "El Alia",
+    "Metline",
+    "Raf Raf",
+    "Sejnane",
+    "Ghar El Melh",
+    "Aousja"
+   ]
+  },
+  {
+   "iso_code": "TN-31",
+   "governorate": "Béja",
+   "municipalities": [
+    "Béja",
+    "Medjez el-Bab",
+    "Ouchtata-Jmila",
+    "Téboursouk",
+    "Testour",
+    "Thibar",
+    "Sidi Ismaïl",
+    "El Maâgoula",
+    "Slouguia",
+    "Nefza",
+    "Amdoun",
+    "Goubellat"
+   ]
+  },
+  {
+   "iso_code": "TN-32",
+   "governorate": "Jendouba",
+   "municipalities": [
+    "Jendouba",
+    "Balta-Bou Aouane",
+    "Bou Salem",
+    "Tabarka",
+    "Ghardimaou",
+    "Jouaouda",
+    "Aïn Sobh-Nadhour",
+    "Kalaa-Maaden-Farksan",
+    "Souk Sebt",
+    "Khmairia",
+    "Aïn Draham",
+    "Fernana",
+    "Oued Meliz",
+    "Beni M'Tir"
+   ]
+  },
+  {
+   "iso_code": "TN-33",
+   "governorate": "Le Kef",
+   "municipalities": [
+    "Le Kef",
+    "Tajerouine",
+    "Dahmani",
+    "Zaafrana-Dir Kef",
+    "Le Sers",
+    "Jérissa",
+    "Bohra",
+    "Kalaat Senan",
+    "Sakiet Sidi Youssef",
+    "El Ksour",
+    "El Marja",
+    "Nebeur",
+    "Kalâat Khasba",
+    "Touiref",
+    "Menzel Salem"
+   ]
+  },
+  {
+   "iso_code": "TN-34",
+   "governorate": "Siliana",
+   "municipalities": [
+    "Siliana",
+    "Sidi Morched",
+    "Makthar",
+    "Bou Arada",
+    "Gaâfour",
+    "El Krib",
+    "Hbabsa",
+    "Bargou",
+    "Rouhia",
+    "Sidi Bou Rouis",
+    "El Aroussa",
+    "Kesra"
+   ]
+  },
+  {
+   "iso_code": "TN-51",
+   "governorate": "Sousse",
+   "municipalities": [
+    "Sousse",
+    "M'saken",
+    "Kalâa Kebira",
+    "Hammam Sousse",
+    "Kalâa Seghira",
+    "Akouda",
+    "Zaouiet Sousse",
+    "Grimet-Hicher",
+    "Ezzouhour",
+    "Messaadine",
+    "Ksibet Thrayet",
+    "Enfida",
+    "Sidi Bou Ali",
+    "Bouficha",
+    "Hergla",
+    "Chott Meriem",
+    "Kondar",
+    "Sidi El Hani"
+   ]
+  },
+  {
+   "iso_code": "TN-52",
+   "governorate": "Monastir",
+   "municipalities": [
+    "Monastir",
+    "Moknine",
+    "Jemmal",
+    "Ksar Hellal",
+    "Téboulba",
+    "Ouerdanine",
+    "Sahline Moôtmar",
+    "Bekalta",
+    "Zéramdine",
+    "Bembla-Mnara",
+    "Sidi Jedidi",
+    "Bennane-Bodheur",
+    "Ksibet el-Médiouni",
+    "Sayada",
+    "Menzel Hayet",
+    "Menzel Ennour",
+    "Khniss",
+    "Touza",
+    "Zaouiet Kontoch",
+    "Beni Hassen",
+    "Menzel Kamel",
+    "Sidi Ameur-Mesjed-Aïssa",
+    "Amiret Hajjaj",
+    "Amiret Touazra",
+    "Bouhjar",
+    "Lamta",
+    "Amiret El Fhoul",
+    "El Ghnada",
+    "El Masdour-Menzel Harb",
+    "Sidi Bennour",
+    "Cherahil",
+    "Menzel Fersi"
+   ]
+  },
+  {
+   "iso_code": "TN-53",
+   "governorate": "Mahdia",
+   "municipalities": [
+    "Mahdia",
+    "Ksour Essef",
+    "Chebba",
+    "Ouled Chamekh",
+    "El Jem",
+    "Sidi Zid-Awled Moulahem",
+    "Tlelsa",
+    "Hkaima",
+    "Zelba",
+    "Rejiche",
+    "Sidi Alouane",
+    "Kerker",
+    "El Bradâa",
+    "Melloulèche",
+    "Chorbane",
+    "Essouassi",
+    "Bou Merdes",
+    "Hebira"
+   ]
+  },
+  {
+   "iso_code": "TN-61",
+   "governorate": "Sfax",
+   "municipalities": [
+    "Sfax",
+    "Sakiet Ezzit",
+    "Sakiet Eddaïer",
+    "El Aïn",
+    "Gremda",
+    "Ouabed Khazanet",
+    "Thyna",
+    "El Amra",
+    "Chihia",
+    "Nadhour-Sidi Ali Ben Abed",
+    "Hadjeb",
+    "Hazeg Ellouza",
+    "Aachech-Aouadna-Boujarbou-Majel Draj",
+    "Ennasr",
+    "Mahrès",
+    "Kerkennah",
+    "Skhira",
+    "Agareb",
+    "Jebiniana",
+    "El Hencha",
+    "Bir Ali Ben Khalifa",
+    "Graïba",
+    "Menzel Chaker"
+   ]
+  },
+  {
+   "iso_code": "TN-41",
+   "governorate": "Kairouan",
+   "municipalities": [
+    "Kairouan",
+    "Sisseb-Driaat",
+    "Raqqada",
+    "Abida",
+    "Aïn El Beïdha",
+    "Chaouachi",
+    "Hajeb El Ayoun",
+    "Chraitia-Ksour",
+    "Jhina",
+    "Oueslatia",
+    "Haffouz",
+    "Sbikha",
+    "Bou Hajla",
+    "Menzel Mehiri",
+    "El Alâa",
+    "Chebika",
+    "Nasrallah",
+    "Aïn Djeloula",
+    "Echrarda"
+   ]
+  },
+  {
+   "iso_code": "TN-42",
+   "governorate": "Kasserine",
+   "municipalities": [
+    "Kasserine",
+    "Ennour",
+    "Fériana",
+    "Sbeïtla",
+    "Chrayaa-Machrek Chams",
+    "Ezzouhour",
+    "Hassi El Ferid",
+    "El Ayoun",
+    "Thala",
+    "Rakhmat",
+    "Bouzguem",
+    "Aïn Khmaissia",
+    "Khmouda",
+    "Foussana",
+    "Thélepte",
+    "Sbiba",
+    "Majel Bel Abbès",
+    "Jedelienne",
+    "Haïdra"
+   ]
+  },
+  {
+   "iso_code": "TN-43",
+   "governorate": "Sidi Bouzid",
+   "municipalities": [
+    "Sidi Bouzid",
+    "Essaïda",
+    "Faiedh Bennour",
+    "Souk Jedid",
+    "Lessouda",
+    "Baten Ghzal",
+    "Meknassy",
+    "Regueb",
+    "Mansoura",
+    "Rahal",
+    "Sidi Ali Ben Aoun",
+    "Mezzouna",
+    "Menzel Bouzaiane",
+    "Bir El Hafey",
+    "Jilma",
+    "Cebbala Ouled Asker",
+    "Ouled Haffouz"
+   ]
+  },
+  {
+   "iso_code": "TN-81",
+   "governorate": "Gabès",
+   "municipalities": [
+    "Gabès",
+    "El Hamma",
+    "Ghannouch",
+    "Teboulbou",
+    "Habib Thameur Bouatouch",
+    "Chenini Nahal",
+    "Kettana",
+    "Bouchemma",
+    "Mareth",
+    "Métouia",
+    "Dkhilet Toujane",
+    "Menzel El Habib",
+    "Oudhref",
+    "Nouvelle Matmata",
+    "Zarat",
+    "Matmata"
+   ]
+  },
+  {
+   "iso_code": "TN-82",
+   "governorate": "Médenine",
+   "municipalities": [
+    "Médenine",
+    "Ben Gardane",
+    "Djerba - Houmt Souk",
+    "Zarzis",
+    "Djerba - Midoun",
+    "Zarzis Nord",
+    "Djerba - Ajim",
+    "Boughrara",
+    "Sidi Makhlouf",
+    "Beni Khedache"
+   ]
+  },
+  {
+   "iso_code": "TN-83",
+   "governorate": "Tataouine",
+   "municipalities": [
+    "Tataouine",
+    "Smâr",
+    "Ghomrassen",
+    "Bir Lahmar",
+    "Tataouine Sud",
+    "Remada",
+    "Dehiba"
+   ]
+  },
+  {
+   "iso_code": "TN-71",
+   "governorate": "Gafsa",
+   "municipalities": [
+    "Gafsa",
+    "Métlaoui",
+    "El Ksar",
+    "Redeyef",
+    "Zannouch",
+    "Belkhir",
+    "El Guettar",
+    "Lela",
+    "Mdhilla",
+    "Sidi Aïch",
+    "Sened",
+    "Sidi Boubaker",
+    "Moularès"
+   ]
+  },
+  {
+   "iso_code": "TN-72",
+   "governorate": "Tozeur",
+   "municipalities": [
+    "Tozeur",
+    "Nefta",
+    "Degache",
+    "El Hamma du Jérid",
+    "Hazoua",
+    "Tamerza"
+   ]
+  },
+  {
+   "iso_code": "TN-73",
+   "governorate": "Kébili",
+   "municipalities": [
+    "Kébili",
+    "Douz",
+    "Souk Lahad",
+    "Faouar",
+    "Bechli-Blidet-Jerssin",
+    "Bechri-Fatnassa",
+    "El Golâa",
+    "Jemna",
+    "Rjim Maatoug"
+   ]
+  }
+ ]
+}

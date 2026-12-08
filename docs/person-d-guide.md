@@ -28,9 +28,9 @@ agent runs, settlements, and the demo logins):
 ```powershell
 docker compose up -d --build
 docker compose cp grpc_service/seed_demo_data.py backend:/tmp/seed_grpc.py
-docker compose exec backend python manage.py shell -c "exec(open('/tmp/seed_grpc.py').read(), {'__name__': '__main__'})"
+docker compose exec backend python manage.py shell -c "exec(open('/tmp/seed_grpc.py', encoding='utf-8').read(), {'__name__': '__main__'})"
 docker compose cp dashboard/demo_seed.py backend:/tmp/seed_dash.py
-docker compose exec backend python manage.py shell -c "exec(open('/tmp/seed_dash.py').read(), {'__name__': '__main__'})"
+docker compose exec backend python manage.py shell -c "exec(open('/tmp/seed_dash.py', encoding='utf-8').read(), {'__name__': '__main__'})"
 ```
 
 (`docker compose cp` avoids the PowerShell 5.1 BOM problem with piped scripts. Both seeds run only once.)

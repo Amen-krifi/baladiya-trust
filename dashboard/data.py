@@ -145,3 +145,17 @@ def short_hash(value, keep=6):
     if not value:
         return "-"
     return f"{value[:keep + 2]}…{value[-keep:]}" if len(value) > 2 * keep + 3 else value
+
+
+CONFIDENCE_WORDS = {"LOW": "faible", "MEDIUM": "moyenne", "HIGH": "élevée"}
+
+
+def confidence_label(value) -> str:
+    """Agent confidence as text. Older runs store a number (0-1), the live agent a word (LOW/MEDIUM/HIGH):
+    show each as it is instead of inventing a number for the words."""
+    if value is None or value == "":
+        return "—"
+    try:
+        return f"{float(value) * 100:.0f} %"
+    except (TypeError, ValueError):
+        return CONFIDENCE_WORDS.get(str(value).upper(), str(value))

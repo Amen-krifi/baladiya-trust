@@ -7,10 +7,11 @@ convenience, never the security boundary.
 ## Run it locally
 
 ```powershell
-pip install -r requirements.txt            # streamlit, plotly, folium, streamlit-folium, xlsxwriter, matplotlib
+pip install -r requirements.txt            # includes langgraph, mcp, scikit-learn: the AI assistant needs them
 python manage.py migrate
+python manage.py load_municipalities --apply   # all 350 municipalities of the 24 governorates (idempotent)
 python grpc_service/seed_demo_data.py       # Sbeitla worksite (see the header of dashboard/demo_seed.py)
-python manage.py shell -c "exec(open('dashboard/demo_seed.py').read(), {'__name__': '__main__'})"
+python manage.py shell -c "exec(open('dashboard/demo_seed.py', encoding='utf-8').read(), {'__name__': '__main__'})"
                                             # demo data + demo-admin / demo-auditor / demo-citizen (needs DEMO_USER_PASSWORD)
 python manage.py runserver 127.0.0.1:8000
 ```
@@ -33,7 +34,12 @@ password stays in your `.env`. Leave it at `0` anywhere other than a local demo.
 | `demo-citizen` | COOP_MEMBER | Sbeitla |
 | any name, via `python manage.py create_service_account <name>` | AGENT_SERVICE | read-only monitor; password from `AGENT_SERVICE_PASSWORD` |
 
-Citizens create their own account on the **Create account** tab (governorate → municipality, dialect, terms).
+The sign-in page starts with **"Vous êtes :"** (citizen, regional auditor, national admin, service account).
+Signing in with an account of another role is refused and the session is closed at once, so nobody lands
+in the wrong space by mistake; the backend permissions stay the real boundary.
+
+Citizens create their own account on the **Create account** tab (governorate → municipality among all 350, dialect, terms); the
+tab only offers the form when "Citoyen" is chosen.
 Staff accounts are created by a national admin on **Users**; nobody can register as staff.
 You can sign in with your username **or** your email (when that email belongs to exactly one account).
 
@@ -68,6 +74,15 @@ right-to-left. Text without a translation falls back to French, then English.
 
 Login is throttled (`LOGIN_THROTTLE_RATE`, default 30/min). The new settings are listed in `.env.example`.
 
+Data commands:
+
+- `python manage.py load_municipalities [--apply]`: adds the 350 municipalities from
+  `apps/governance/data/tunisia_municipalities.json` (source: French Wikipedia list; ISO 3166-2:TN codes).
+  Existing codes and names already present in the same governorate are skipped. No coordinates are set.
+- `python manage.py repair_text_encoding [--apply]`: repairs text stored double-encoded ("RÃ©seau" instead
+  of "Réseau"). This happened when a seed file was run with `open(...).read()` without `encoding='utf-8'`
+  on Windows; the seed instructions now pass the encoding.
+
 ## Limits (stated, not hidden)
 
 - **No sensor telemetry.** The project has no soil-moisture, flow, temperature, stock or light sensors.
@@ -75,14 +90,18 @@ Login is throttled (`LOGIN_THROTTLE_RATE`, default 30/min). The new settings are
 - **No voice transcription.** The voice upload on the assistant is shown disabled; there is no Whisper model.
 - **No Merkle root.** Receipts are verified one by one against the contract (`Verify on-chain`).
 - **Forecasted deficit** is shown as "—": there is no forecasting model.
-- **The agent needs langgraph.** Without it the AI pages say so and the endpoints answer 503.
+- **The agent needs langgraph, mcp and scikit-learn** (in `requirements.txt`). Without them the AI pages say
+  so and the endpoints answer 503. Without an LLM key it runs in offline mode (template answers).
+- Agent confidence is shown as recorded: a percentage for older runs, faible / moyenne / élevée for the live agent.
+- The 347 added municipalities have no map coordinates yet, so they appear in lists but not on the maps.
 - Refreshing the browser signs you out (Streamlit session state); the token refreshes itself while you work.
 - Map tiles come from OpenStreetMap, so the map needs internet access.
 
 ## Tests
 
-- Full suite: 282 passed (SQLite + Anvil); 9 files not collected locally because grpc, langgraph, scikit-learn or mcp is not installed.
-- `tests/test_platform_backend.py`: 21 tests for notifications, user management, passwords, stats, agent
-  endpoints, email login, unique sign-up email, round summary and attachments.
+- Full suite: 378 passed, 1 skipped (SQLite + Anvil); 3 files not collected locally because grpc is not installed.
+- `tests/test_platform_backend.py`: 23 tests for notifications, user management, passwords, stats, agent
+  endpoints, email login, unique sign-up email, round summary, attachments, the municipality loader and the
+  text-encoding repair.
 - The dashboard pages were rendered for every role with Streamlit's `AppTest` against a live backend, and
   checked in a browser (national dashboard, map, sidebar, Darja/RTL).

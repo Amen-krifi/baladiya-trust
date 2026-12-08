@@ -4,7 +4,7 @@ Runs INSIDE the backend container (it uses Person A's Django models). Run
 grpc_service/seed_demo_data.py first, it creates the Sbeitla worksite used here.
 
   docker compose cp dashboard/demo_seed.py backend:/tmp/demo_seed.py
-  docker compose exec -T backend python manage.py shell -c "exec(open('/tmp/demo_seed.py').read(), {'__name__': '__main__'})"
+  docker compose exec -T backend python manage.py shell -c "exec(open('/tmp/demo_seed.py', encoding='utf-8').read(), {'__name__': '__main__'})"
 
 Runs once: if the demo data already exists it stops without changing anything.
 Stand-in numbers (QF results, anomalies, agent runs, receipts) imitate what

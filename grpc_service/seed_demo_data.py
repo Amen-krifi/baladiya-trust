@@ -3,7 +3,7 @@
 Runs INSIDE the backend container, because it uses Person A's Django models:
 
   docker compose cp grpc_service/seed_demo_data.py backend:/tmp/seed_demo_data.py
-  docker compose exec -T backend python manage.py shell -c "exec(open('/tmp/seed_demo_data.py').read(), {'__name__': '__main__'})"
+  docker compose exec -T backend python manage.py shell -c "exec(open('/tmp/seed_demo_data.py', encoding='utf-8').read(), {'__name__': '__main__'})"
 
 Safe to run many times: every object is looked up by a fixed ID or unique key
 and only created when missing.

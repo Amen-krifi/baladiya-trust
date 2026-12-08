@@ -5,14 +5,16 @@ import streamlit as st
 
 from dashboard import data, state
 from dashboard.api import ApiError
+from dashboard.i18n import t
 from dashboard.ui import components as ui
 from dashboard.ui import theme
 
 
 def render():
-    ui.section("Public projects", "open to everyone, no account needed · no exact coordinates or personal data")
+    ui.section(t("public_projects"), t("public_projects_sub"))
     try:
         rows = state.public_projects()
+        munis = state.public_municipalities()
     except ApiError as exc:
         st.error(f"Public projects are unavailable right now: {exc}")
         return
@@ -23,23 +25,32 @@ def render():
     for col in ("contract_value_tnd", "settled_tnd", "progress_percentage"):
         df[col] = pd.to_numeric(df[col])
 
-    places = ["All municipalities"] + sorted(df["municipality_name"].unique())
-    c1, c2 = st.columns([1, 2])
-    place = c1.selectbox("Municipality", places, key="public_place")
-    query = c2.text_input("Search", placeholder="road, lighting, water…", key="public_query")
-    view = df if place == places[0] else df[df["municipality_name"] == place]
+    # Every municipality of the country is offered, not only those that already have a project.
+    govs = sorted({m["governorate"] for m in munis} | set(df["governorate"]))
+    c0, c1, c2 = st.columns([1, 1, 2])
+    gov = c0.selectbox(t("governorate"), [""] + govs, key="public_gov",
+                       format_func=lambda g: g or t("all_governorates"))
+    names = sorted({m["name"] for m in munis if not gov or m["governorate"] == gov}
+                   | set(df.loc[df["governorate"] == gov, "municipality_name"] if gov else df["municipality_name"]))
+    place = c1.selectbox(t("municipality"), [""] + names, key="public_place",
+                         format_func=lambda n: n or t("all_municipalities"))
+    query = c2.text_input(t("search"), placeholder="road, lighting, water…", key="public_query")
+    view = df[df["governorate"] == gov] if gov else df
+    if place:
+        view = view[view["municipality_name"] == place]
     if query.strip():
         q = query.strip().lower()
         view = view[view["title"].str.lower().str.contains(q) | view["scope_summary"].str.lower().str.contains(q)]
 
     ui.kpi_row([
-        ui.kpi("Projects", len(view), f"in {view['municipality_name'].nunique()} municipalities", "🏗️", theme.BLUE),
-        ui.kpi("Contracted", data.compact(view["contract_value_tnd"].sum()), "total contract value", "📄",
+        ui.kpi(t("pp_projects"), len(view), t("pp_in_munis", n=view["municipality_name"].nunique()), "🏗️",
+               theme.BLUE),
+        ui.kpi(t("pp_contracted"), data.compact(view["contract_value_tnd"].sum()), t("pp_contracted_d"), "📄",
                theme.VIOLET, unit="TND"),
-        ui.kpi("Paid on-chain", data.compact(view["settled_tnd"].sum()), "only chain-confirmed payments", "⛓️",
+        ui.kpi(t("pp_paid"), data.compact(view["settled_tnd"].sum()), t("pp_paid_d"), "⛓️",
                theme.GREEN, unit="TND"),
-        ui.kpi("Average progress", f"{view['progress_percentage'].mean() if len(view) else 0:.0f}",
-               "milestone completion", "📈", theme.AQUA, unit="%"),
+        ui.kpi(t("pp_progress"), f"{view['progress_percentage'].mean() if len(view) else 0:.0f}",
+               t("pp_progress_d"), "📈", theme.AQUA, unit="%"),
     ])
     cols = st.columns(2)
     for i, p in enumerate(view.itertuples()):
@@ -49,8 +60,8 @@ def render():
 <div class="t">{ui.e(p.title)}</div><div class="m">📍 {ui.e(p.municipality_name)} · {ui.e(p.governorate)} ·
 {ui.e(p.contractor_name)}</div></div>{ui.status_pill(p.status)}</div>
 <div class="d">{ui.e(p.scope_summary)}</div>
-<div class="m" style="margin-top:8px">{p.milestones_verified}/{p.milestones_total} milestones verified ·
-progress {p.progress_percentage:.0f}% · paid {data.tnd(p.settled_tnd)} of {data.tnd(p.contract_value_tnd)}
-({share * 100:.0f}%)</div></div>""")
+<div class="m" style="margin-top:8px">{ui.e(t("pp_card", done=p.milestones_verified, total=p.milestones_total,
+    progress=f"{p.progress_percentage:.0f}", paid=data.tnd(p.settled_tnd), value=data.tnd(p.contract_value_tnd),
+    share=f"{share * 100:.0f}"))}</div></div>""")
     if view.empty:
-        ui.empty("🔍", "No match", "Try another municipality or search word.")
+        ui.empty("🔍", t("no_project_here"), "")

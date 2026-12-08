@@ -109,7 +109,7 @@ def sign_up(username, email, password, municipality_id, first_name="", last_name
     sign_in(username, password)
 
 
-KEEP_ON_SIGN_OUT = {"lang", "lang_chosen"}
+KEEP_ON_SIGN_OUT = {"lang", "lang_chosen", "login_role"}
 
 
 def sign_out(server=True):

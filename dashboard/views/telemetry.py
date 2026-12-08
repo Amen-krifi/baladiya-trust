@@ -204,7 +204,7 @@ def _anomaly_detail(a):
         else:
             rec = runs.iloc[0]["recommendation"] or {}
             st.markdown(f"{rec.get('summary', '—')}  \n*verdict : {rec.get('verdict', '—')} · confiance "
-                        f"{float(rec.get('confidence', 0) or 0) * 100:.0f}%*")
+                        f"{data.confidence_label(rec.get('confidence'))}*")
         ui.section("Historique de résolution", "")
         appr = state.load("approvals")
         hist = appr[(appr["target_type"] == "ANOMALY") & (appr["target_id"] == a["id"])] if not appr.empty else appr

@@ -27,7 +27,7 @@ from dashboard.i18n import t  # noqa: E402
 from dashboard.ui import components as ui  # noqa: E402
 from dashboard.ui import theme  # noqa: E402
 from dashboard.views import (  # noqa: E402
-    account, ai_center, blockchain, budgeting, citizen, command, geo_monitoring, proposals, public, qf_admin, reports,
+    account, ai_center, blockchain, budgeting, citizen, command, geo_monitoring, proposals, qf_admin, reports,
     service, sites, telemetry, users,
 )
 
@@ -57,19 +57,49 @@ def landing():
         if params.get("reset_uid") and params.get("reset_token"):
             _reset_confirm(params["reset_uid"], params["reset_token"])
             return
+        role = _role_picker()
         tab_in, tab_up, tab_pw = st.tabs([t("sign_in"), t("create_account"), t("forgot_password")])
         with tab_in:
-            _sign_in_form(online)
+            _sign_in_form(online, role)
         with tab_up:
-            _sign_up_form(online)
+            if role == "COOP_MEMBER":
+                _sign_up_form(online)
+            else:
+                st.info(t("staff_no_signup", role=t(f"role_{role}")))
         with tab_pw:
             _forgot_form(online)
-    st.write("")
-    if online:
-        public.render()
 
 
-def _sign_in_form(online):
+ROLES = ["COOP_MEMBER", "REGIONAL_AUDITOR", "NATIONAL_ADMIN", "AGENT_SERVICE"]
+ROLE_ICONS = {"COOP_MEMBER": "🧑‍🌾", "REGIONAL_AUDITOR": "🔎", "NATIONAL_ADMIN": "🏛️", "AGENT_SERVICE": "🛠️"}
+
+
+def _role_picker():
+    """First step of the sign-in page: say who you are. The backend still decides; this only checks the
+    account you sign in with really has the role you picked, and offers sign-up to citizens only."""
+    st.session_state.setdefault("login_role", "COOP_MEMBER")
+    role = st.radio(t("who_are_you"), ROLES, key="login_role", horizontal=True,
+                    format_func=lambda r: f"{ROLE_ICONS[r]} {t(f'role_{r}')}")
+    st.caption(t(f"role_hint_{role}"))
+    return role
+
+
+def _demo_role(name):
+    for part, role in (("admin", "NATIONAL_ADMIN"), ("auditor", "REGIONAL_AUDITOR"), ("citizen", "COOP_MEMBER"),
+                       ("service", "AGENT_SERVICE")):
+        if part in name:
+            return role
+    return None
+
+
+def _pick_demo(name):
+    """Button callback (runs before widgets are drawn, so it may set their values)."""
+    st.session_state["li_user"] = name
+    if _demo_role(name):
+        st.session_state["login_role"] = _demo_role(name)
+
+
+def _sign_in_form(online, role):
     demo = os.environ.get("DASHBOARD_DEMO_MODE", "").lower() in ("1", "true", "yes")
     if demo:
         with st.expander("Mode démonstration : comptes de test", expanded=False):
@@ -78,8 +108,7 @@ def _sign_in_form(online):
                        "l'authentification réelle du serveur.")
             cols = st.columns(len(DEMO_ACCOUNTS))
             for i, name in enumerate(DEMO_ACCOUNTS):
-                if cols[i].button(name, key=f"demo_{name}", width="stretch"):
-                    st.session_state["li_user"] = name
+                cols[i].button(name, key=f"demo_{name}", width="stretch", on_click=_pick_demo, args=(name,))
     with st.form("login"):
         username = st.text_input(t("username_or_email"), key="li_user")
         password = st.text_input(t("password"), type="password", key="li_pw")
@@ -93,6 +122,7 @@ def _sign_in_form(online):
     if not password:
         st.error(t("err_empty_pw"))
         return
+    lang_before = st.session_state.get("lang")
     try:
         state.sign_in(username.strip(), password)
     except (AuthFailed, RateLimited) as exc:
@@ -100,6 +130,15 @@ def _sign_in_form(online):
         return
     except BackendDown:
         st.error(t("err_backend"))
+        return
+    actual = state.role()
+    if actual != role:
+        state.sign_out(server=True)  # wrong door: do not keep a session the user did not mean to open
+        if lang_before is None:  # sign-in switched to the account's language; the visitor never chose it
+            st.session_state.pop("lang", None)
+        else:
+            st.session_state["lang"] = lang_before
+        st.error(t("role_mismatch", actual=t(f"role_{actual}"), chosen=t(f"role_{role}")))
         return
     st.session_state.pop("li_pw", None)
     st.rerun()
