@@ -67,6 +67,7 @@ INSTALLED_APPS = [
     "apps.graphql",
     "apps.realtime",
     "apps.chain",  # Person C: blockchain integration (no models)
+    "apps.notifications",
 ]
 
 MIDDLEWARE = [
@@ -200,7 +201,7 @@ CSRF_TRUSTED_ORIGINS = _env_list(
 # Django REST Framework & SimpleJWT
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "apps.accounts.authentication.AccountJWTAuthentication",
     ),
     "DEFAULT_PERMISSION_CLASSES": (
         "rest_framework.permissions.IsAuthenticated",
@@ -213,7 +214,24 @@ REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 25,
     "EXCEPTION_HANDLER": "apps.api.exceptions.custom_exception_handler",
+    "DEFAULT_THROTTLE_RATES": {
+        "login": os.environ.get("LOGIN_THROTTLE_RATE", "30/min"),
+        "password_reset": os.environ.get("PASSWORD_RESET_THROTTLE_RATE", "5/min"),
+        "registration": os.environ.get("REGISTRATION_THROTTLE_RATE", "60/hour"),
+    },
 }
+
+# Email (password reset links). Development default: printed to the server console.
+EMAIL_BACKEND = os.environ.get("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "no-reply@baladiya-trust.local")
+PASSWORD_RESET_TIMEOUT = int(os.environ.get("PASSWORD_RESET_TIMEOUT", "3600"))
+DASHBOARD_URL = os.environ.get("DASHBOARD_URL", "http://localhost:8501")
+
+# Account requests (apps/accounts/registration.py)
+TERMS_VERSION = os.environ.get("TERMS_VERSION", "2026-12")
+ACCOUNT_REQUEST_TTL_DAYS = int(os.environ.get("ACCOUNT_REQUEST_TTL_DAYS", "30"))
+# One-time creation of the first NATIONAL_ADMIN. Empty = disabled. Never commit a real value.
+BOOTSTRAP_ADMIN_SECRET = os.environ.get("BOOTSTRAP_ADMIN_SECRET", "")
 
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(
@@ -223,6 +241,7 @@ SIMPLE_JWT = {
         days=int(os.environ.get("JWT_REFRESH_TOKEN_DAYS", "7"))
     ),
     "ROTATE_REFRESH_TOKENS": False,
+    "UPDATE_LAST_LOGIN": True,  # shown as "last used" for service accounts
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
 

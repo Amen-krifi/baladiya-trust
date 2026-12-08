@@ -38,8 +38,23 @@ def sparkline(values, color):
             f'stroke-linejoin="round" stroke-linecap="round"/></svg>')
 
 
+def _missing(value):
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return True
+    try:
+        return value != value  # NaN
+    except (TypeError, ValueError):
+        return False
+
+
 def kpi(label, value, sub="", icon="•", accent=theme.BLUE, unit="", spark=None, meter=None):
-    """One KPI tile (HTML string). meter: 0..1 progress bar; spark: list of numbers."""
+    """One KPI tile (HTML string). meter: 0..1 progress bar; spark: list of numbers.
+
+    A missing value (None, NaN, "") reads "Données indisponibles", never a misleading 0."""
+    if _missing(value):
+        from dashboard.i18n import t
+
+        value, unit, meter, spark = t("data_unavailable"), "", None, None
     extra = ""
     if meter is not None:
         extra += f'<div class="bt-meter"><span style="width:{max(0, min(1, meter)) * 100:.0f}%"></span></div>'
@@ -172,3 +187,22 @@ def geo_pill(geo_status):
 def severity_pill(sev):
     label, kind, icon = SEVERITY.get(sev, (sev, "neutral", "•"))
     return pill(label, kind, icon)
+
+
+def page_header(title, subtitle, eyebrow="", context_lines=(), chips=()):
+    """Page title, short description, today's date and who is looking (escaped)."""
+    import datetime as _dt
+
+    ctx = "".join(f"<div>{line}</div>" for line in context_lines)
+    chip_html = "".join(f'<span class="bt-chip">{e(c)}</span>' for c in chips)
+    html(f"""<div class="bt-hero"><div class="ctx"><div><b>{_dt.date.today():%d/%m/%Y}</b></div>{ctx}</div>
+<div class="eyebrow">{e(eyebrow)}</div><h1>{e(title)}</h1><p>{e(subtitle)}</p>
+{f'<div class="bt-chips">{chip_html}</div>' if chip_html else ''}</div>""")
+
+
+def money(value, decimals=3):
+    """Exact TND amount with millimes (official figures)."""
+    try:
+        return f"{float(value):,.{decimals}f} TND".replace(",", " ")
+    except (TypeError, ValueError):
+        return "–"

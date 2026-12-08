@@ -4,7 +4,7 @@ Runs INSIDE the backend container (it uses Person A's Django models). Run
 grpc_service/seed_demo_data.py first, it creates the Sbeitla worksite used here.
 
   docker compose cp dashboard/demo_seed.py backend:/tmp/demo_seed.py
-  docker compose exec -T backend python manage.py shell -c "exec(open('/tmp/demo_seed.py').read(), {'__name__': '__main__'})"
+  docker compose exec -T backend python manage.py shell -c "exec(open('/tmp/demo_seed.py', encoding='utf-8').read(), {'__name__': '__main__'})"
 
 Runs once: if the demo data already exists it stops without changing anything.
 Stand-in numbers (QF results, anomalies, agent runs, receipts) imitate what
@@ -15,6 +15,7 @@ DEMO_USER_PASSWORD from your .env (never written in this file):
   demo-admin     NATIONAL_ADMIN   sees every municipality
   demo-auditor   REGIONAL_AUDITOR Sbeitla only
   demo-citizen   COOP_MEMBER      Sbeitla, no exact field coordinates
+  demo-contractor COOP_MEMBER + is_contractor, assigned to the Sbeitla lighting project only
 """
 
 import os
@@ -256,6 +257,14 @@ def run():
             project(kasserine, ks[0], "Réseau d'eau cité Ezzouhour", "Hydro Sud BTP", None, 600, "ACTIVE", 60),
             project(sidi, proposals[sidi.id][0], "Parc urbain route de Gafsa", "Jardins du Centre", None, 450, "PLANNED", 5),
         ]
+        contractor = user("demo-contractor", UserRole.COOP_MEMBER, sbeitla, DEMO_PASSWORD)
+        if not contractor.is_contractor:
+            contractor.is_contractor = True
+            contractor.save(update_fields=["is_contractor"])
+        from apps.works.models import ContractorAssignment
+
+        ContractorAssignment.objects.get_or_create(project=projects[1], user=contractor,
+                                                   defaults={"assigned_by": User.objects.get(username="demo-admin")})
         plans = {
             road.id: [("Base layer", 100, "VERIFIED"), ("Asphalt surface", 55, "EVIDENCE_SUBMITTED"), ("Road markings", 0, "PENDING")],
             projects[1].id: [("Pole foundations", 100, "VERIFIED"), ("Panel installation", 100, "UNDER_REVIEW"), ("Commissioning", 20, "IN_PROGRESS")],

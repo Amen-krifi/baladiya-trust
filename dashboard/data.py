@@ -130,8 +130,12 @@ def tnd(value, decimals=0):
 
 
 def compact(value):
-    """1.2M / 820k / 950 for big numbers in KPI tiles."""
+    """1.2M / 820k / 950 for big numbers in KPI tiles. None stays None (shown as unavailable)."""
+    if value is None:
+        return None
     v = float(value)
+    if v != v:
+        return None
     if abs(v) >= 1_000_000:
         return f"{v / 1_000_000:.1f}M"
     if abs(v) >= 10_000:
@@ -145,3 +149,17 @@ def short_hash(value, keep=6):
     if not value:
         return "-"
     return f"{value[:keep + 2]}…{value[-keep:]}" if len(value) > 2 * keep + 3 else value
+
+
+CONFIDENCE_WORDS = {"LOW": "faible", "MEDIUM": "moyenne", "HIGH": "élevée"}
+
+
+def confidence_label(value) -> str:
+    """Agent confidence as text. Older runs store a number (0-1), the live agent a word (LOW/MEDIUM/HIGH):
+    show each as it is instead of inventing a number for the words."""
+    if value is None or value == "":
+        return "—"
+    try:
+        return f"{float(value) * 100:.0f} %"
+    except (TypeError, ValueError):
+        return CONFIDENCE_WORDS.get(str(value).upper(), str(value))

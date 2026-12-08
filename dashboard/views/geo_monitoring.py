@@ -107,7 +107,7 @@ def render():
                      sites["worksite_longitude"].max() - sites["worksite_longitude"].min())
         zoom = (14.2 if spread < 0.01 else 12 if spread < 0.05 else 10 if spread < 0.25
                 else 8.4 if spread < 1.0 else 7)
-        fig.update_layout(map=dict(style="carto-darkmatter", center=dict(lat=lat0, lon=lon0), zoom=zoom),
+        fig.update_layout(map=dict(style="open-street-map", center=dict(lat=lat0, lon=lon0), zoom=zoom),
                           legend=dict(x=0.01, y=0.99, yanchor="top", bgcolor="rgba(10,15,30,0.75)",
                                       bordercolor=theme.BORDER, borderwidth=1),
                           margin=dict(l=0, r=0, t=0, b=0))
@@ -151,7 +151,7 @@ def render():
             st.dataframe(
                 table[["captured_at", "project_title", "Check", "distance_to_worksite_m", "gps_accuracy_m",
                        "progress_percentage", "inspector_service_id", "Review"]],
-                hide_index=True, use_container_width=True,
+                hide_index=True, width="stretch",
                 column_config={
                     "captured_at": st.column_config.DatetimeColumn("Captured", format="DD MMM, HH:mm"),
                     "project_title": "Worksite",

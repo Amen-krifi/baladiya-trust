@@ -90,6 +90,7 @@ Useful service commands:
 - **Health & Readiness:** `GET /api/health/`, `GET /api/ready/`
 - **Auth (SimpleJWT):** `POST /api/auth/register/`, `/login/`, `/refresh/`, `/logout/`, `GET/PATCH /api/auth/me/`
 - **REST v1:** `/api/v1/{municipalities,budgets,funding-rounds,contributions,proposals,projects,milestones,inspections,anomalies,agent-executions,approvals,settlements}/`
+- **Dashboard support:** `/api/v1/stats/overview/`, `/api/v1/notifications/`, `/api/v1/admin/users/`, `/api/auth/password/{change,reset,reset/confirm}/`, `/api/v1/funding-rounds/{id}/summary/`, `/api/v1/proposals/{id}/attachment/`, `/api/v1/agent/{run,ask,decide,status}/` (see [`docs/dashboard-platform.md`](docs/dashboard-platform.md))
 - **GraphQL:** `POST /graphql/`
 - **Channels WebSocket:** `ws/municipalities/<municipality_id>/events/`
 
@@ -103,5 +104,6 @@ Useful service commands:
 - [`docs/starter-template-alignment.md`](docs/starter-template-alignment.md) — Track 01 starter template → Track 04 mapping
 - [`docs/person-b-ai-mcp-ml.md`](docs/person-b-ai-mcp-ml.md) — Person B: LangGraph agent, BaladiyaTreasuryMCP, Track 4 skills, ML detectors, how to run and test
 - [`docs/person-b-defense.md`](docs/person-b-defense.md) — Person B: pitch, design decisions, likely questions, limitations
+- [`docs/dashboard-platform.md`](docs/dashboard-platform.md) — Role-based Streamlit platform: how to run it, demo accounts, pages per role, new endpoints, stated limits
 - [`docs/person-d-guide.md`](docs/person-d-guide.md) — Person D: run the telemetry, dashboard, live updates and n8n; demo script
 - [`docs/person-d-defense.md`](docs/person-d-defense.md) — Person D: pitch, design decisions, likely questions, limitations

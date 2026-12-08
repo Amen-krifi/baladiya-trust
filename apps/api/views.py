@@ -1,5 +1,6 @@
 """DRF ViewSets and workflow endpoints for REST API v1."""
 
+from django.db.models import Q
 from rest_framework import exceptions, permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -105,7 +106,11 @@ class MunicipalityViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ("create", "update", "partial_update", "destroy"):
             return [IsNationalAdmin()]
-        return [permissions.IsAuthenticated()]
+        if self.action in ("list", "retrieve", "metadata", None):
+            return [permissions.IsAuthenticated()]
+        # Custom @action endpoints keep the permission_classes declared on the action (e.g. reserve,
+        # qf-allocations, calculate-qf); returning IsAuthenticated here would silently drop them.
+        return super().get_permissions()
 
     def get_queryset(self):
         user = self.request.user
@@ -136,7 +141,11 @@ class BudgetEnvelopeViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ("create", "update", "partial_update", "destroy"):
             return [IsNationalAdmin()]
-        return [permissions.IsAuthenticated()]
+        if self.action in ("list", "retrieve", "metadata", None):
+            return [permissions.IsAuthenticated()]
+        # Custom @action endpoints keep the permission_classes declared on the action (e.g. reserve,
+        # qf-allocations, calculate-qf); returning IsAuthenticated here would silently drop them.
+        return super().get_permissions()
 
     def get_queryset(self):
         return scope_queryset_to_municipality(
@@ -173,7 +182,11 @@ class FundingRoundViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ("create", "update", "partial_update", "destroy"):
             return [IsNationalAdmin()]
-        return [permissions.IsAuthenticated()]
+        if self.action in ("list", "retrieve", "metadata", None):
+            return [permissions.IsAuthenticated()]
+        # Custom @action endpoints keep the permission_classes declared on the action (e.g. reserve,
+        # qf-allocations, calculate-qf); returning IsAuthenticated here would silently drop them.
+        return super().get_permissions()
 
     def get_queryset(self):
         user = self.request.user
@@ -242,6 +255,124 @@ class FundingRoundViewSet(viewsets.ModelViewSet):
         )
         return Response(
             QFAllocationResultSerializer(results, many=True).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+    @action(
+        detail=True,
+        methods=["get"],
+        url_path="summary",
+        permission_classes=[permissions.IsAuthenticated],
+    )
+    def summary(self, request, pk=None):
+        """Per-proposal totals of a round for its municipality (citizens included): contributors, eligible
+        contributions, the stored QF result and a live ESTIMATE from Person B's engine (nothing is saved).
+        No participant identity is returned; risk flags and rejected rows are for staff only."""
+        from django.db.models import Count, Sum
+
+        from agent.skills.quadratic_funding_math import QuadraticFundingMathSkill
+        from apps.budgeting.models import QFAllocationResult
+        from apps.works.models import AnomalyEvent
+
+        funding_round = self.get_object()
+        staff = request.user.role in (UserRole.REGIONAL_AUDITOR, UserRole.NATIONAL_ADMIN)
+        contributions = Contribution.objects.filter(funding_round=funding_round)
+        eligible = contributions.filter(eligibility_status="ELIGIBLE")
+        agg = {r["proposal_id"]: r for r in eligible.values("proposal_id").annotate(
+            n=Count("participant_id", distinct=True), total=Sum("amount_tnd"))}
+        stored = {}
+        for r in QFAllocationResult.objects.filter(funding_round=funding_round).order_by("calculated_at"):
+            stored[r.proposal_id] = r  # latest wins
+        rows = [{"participant_id": str(c.participant_id), "proposal_id": str(c.proposal_id),
+                 "amount_tnd": str(c.amount_tnd), "support_weight": str(c.support_weight),
+                 "contribution_type": c.contribution_type, "eligibility_status": c.eligibility_status}
+                for c in contributions.order_by("created_at", "id")]
+        estimate = QuadraticFundingMathSkill().execute(
+            rows, float(funding_round.matching_pool_tnd), rules_config=funding_round.rules_config or {},
+        ) if rows else {"allocations": [], "rejected": []}
+        est = {a["proposal_id"]: a for a in estimate["allocations"]}
+        proposals = Proposal.objects.filter(funding_round=funding_round).exclude(status__in=("REJECTED", "ARCHIVED"))
+        out = []
+        for p in proposals.order_by("created_at"):
+            a, s_ = agg.get(p.id, {}), stored.get(p.id)
+            out.append({
+                "proposal_id": str(p.id), "title": p.title, "category": p.category, "status": p.status,
+                "contributors": a.get("n", 0), "contributions_tnd": str(a.get("total") or 0),
+                "estimated_matching_tnd": (est.get(str(p.id)) or {}).get("allocated_matching_tnd", "0"),
+                "allocated_matching_tnd": str(s_.allocated_matching_tnd) if s_ else None,
+            })
+        body = {"round_id": str(funding_round.id), "status": funding_round.status,
+                "matching_pool_tnd": str(funding_round.matching_pool_tnd), "proposals": out,
+                "contributors": eligible.values("participant_id").distinct().count(),
+                "calculated": bool(stored)}
+        if staff:
+            flags = AnomalyEvent.objects.filter(funding_round=funding_round)
+            body["risk_flags"] = [{"anomaly_type": f.anomaly_type, "severity": f.severity, "score": str(f.score),
+                                   "review_status": f.review_status, "explanation": f.explanation,
+                                   "detected_at": f.detected_at} for f in flags]
+            body["rejected"] = [{k: v for k, v in r.items() if k != "participant_id"}
+                                for r in estimate.get("rejected", [])]
+        return Response(body)
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="calculate-qf",
+        permission_classes=[IsHumanApprover],
+    )
+    def calculate_qf(self, request, pk=None):
+        """Run Person B's QuadraticFundingMathSkill on the round's real contributions and store the result.
+
+        The numbers are then re-checked by record_qf_allocations (deterministic Decimal arithmetic, pool and
+        budget caps), so the stored result is exactly what the formula gives on the database contributions.
+        """
+        from decimal import Decimal
+
+        from agent.skills.quadratic_funding_math import QuadraticFundingMathSkill
+
+        funding_round = self.get_object()
+        rows = [
+            {
+                "participant_id": str(c.participant_id),
+                "proposal_id": str(c.proposal_id),
+                "amount_tnd": str(c.amount_tnd),
+                "support_weight": str(c.support_weight),
+                "contribution_type": c.contribution_type,
+                "eligibility_status": c.eligibility_status,
+            }
+            for c in Contribution.objects.filter(funding_round=funding_round).order_by("created_at", "id")
+        ]
+        result = QuadraticFundingMathSkill().execute(
+            rows, float(funding_round.matching_pool_tnd), rules_config=funding_round.rules_config or {}
+        )
+        if not result["allocations"]:
+            raise exceptions.ValidationError(
+                {"detail": "No eligible monetary contribution yet: there is nothing to calculate."}
+            )
+        items = [
+            QFProposalAllocationInput(
+                proposal_id=a["proposal_id"],
+                qf_score=Decimal(a["qf_score"]),
+                raw_matching_amount_tnd=Decimal(a["raw_matching_amount_tnd"]),
+                allocated_matching_tnd=Decimal(a["allocated_matching_tnd"]),
+            )
+            for a in result["allocations"]
+        ]
+        results = record_qf_allocations(
+            funding_round_id=funding_round.id,
+            formula_version=result["formula_version"],
+            allocations=items,
+            actor=request.user,
+        )
+        return Response(
+            {
+                "allocations": QFAllocationResultSerializer(results, many=True).data,
+                "n_accepted": result["n_accepted"],
+                "rejected": result["rejected"],
+                "total_allocated_tnd": result["total_allocated_tnd"],
+                "unallocated_tnd": result["unallocated_tnd"],
+            },
             status=status.HTTP_200_OK,
         )
 
@@ -323,6 +454,25 @@ class ProposalViewSet(viewsets.ModelViewSet):
         self._check_owner_and_editable_status(self.get_object())
         serializer.save()
 
+    @action(detail=True, methods=["post"], url_path="attachment")
+    def attachment(self, request, pk=None):
+        """POST /api/v1/proposals/{id}/attachment/ (multipart 'file'): the submitter adds one photo/PDF.
+
+        Same validation as inspection evidence (size, extension, MIME, SHA-256, UUID file name); only the
+        stored reference and digest are kept in evidence_refs. At most 3 attachments per proposal."""
+        from apps.works.evidence import validate_and_store_evidence_upload
+
+        proposal = self.get_object()
+        self._check_owner_and_editable_status(proposal)
+        if len(proposal.evidence_refs or []) >= 3:
+            raise exceptions.ValidationError({"file": "A proposal can have at most 3 attachments."})
+        stored = validate_and_store_evidence_upload(request.FILES.get("file"), actor=request.user)
+        ref = {"evidence_ref": stored["evidence_ref"], "evidence_hash": stored["evidence_hash"],
+               "content_type": stored["content_type"], "size_bytes": stored["size_bytes"]}
+        proposal.evidence_refs = list(proposal.evidence_refs or []) + [ref]
+        proposal.save(update_fields=["evidence_refs", "updated_at"])
+        return Response(ref, status=status.HTTP_201_CREATED)
+
     def perform_destroy(self, instance):
         self._check_owner_and_editable_status(instance)
         instance.delete()
@@ -338,7 +488,11 @@ class WorkProjectViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ("create", "update", "partial_update", "destroy"):
             return [IsNationalAdmin()]
-        return [permissions.IsAuthenticated()]
+        if self.action in ("list", "retrieve", "metadata", None):
+            return [permissions.IsAuthenticated()]
+        # Custom @action endpoints keep the permission_classes declared on the action (e.g. reserve,
+        # qf-allocations, calculate-qf); returning IsAuthenticated here would silently drop them.
+        return super().get_permissions()
 
     def get_queryset(self):
         return scope_queryset_to_municipality(
@@ -346,6 +500,21 @@ class WorkProjectViewSet(viewsets.ModelViewSet):
             .prefetch_related("milestones__tranche"),
             self.request.user,
         )
+
+    @action(detail=False, methods=["get"], url_path="assigned", permission_classes=[permissions.IsAuthenticated])
+    def assigned(self, request):
+        """GET /api/v1/projects/assigned/ — projects the signed-in contractor is explicitly assigned to
+        (contractor_user or an active ContractorAssignment). Empty for everyone else."""
+        from apps.works.models import ContractorAssignment
+
+        user = request.user
+        if not user.is_contractor:
+            return Response([])
+        assigned_ids = ContractorAssignment.objects.filter(user=user, is_active=True).values_list("project_id", flat=True)
+        projects = (WorkProject.objects.select_related("municipality", "proposal", "budget_envelope")
+                    .prefetch_related("milestones__tranche")
+                    .filter(Q(contractor_user=user) | Q(id__in=assigned_ids)).distinct().order_by("title"))
+        return Response(WorkProjectSerializer(projects, many=True, context={"request": request}).data)
 
 
 class MilestoneViewSet(viewsets.ReadOnlyModelViewSet):
@@ -370,6 +539,10 @@ class MilestoneViewSet(viewsets.ReadOnlyModelViewSet):
     def submit_progress(self, request, pk=None):
         milestone = self.get_object()
         self.check_object_permissions(request, milestone)
+        if milestone.status == MilestoneStatus.VERIFIED:
+            # A human already verified it (and it may back a payment): progress can no longer be rewritten.
+            return Response({"detail": "This milestone is already verified; its progress can no longer change."},
+                            status=status.HTTP_400_BAD_REQUEST)
         serializer = MilestoneProgressSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         pct = serializer.validated_data["completion_percentage"]

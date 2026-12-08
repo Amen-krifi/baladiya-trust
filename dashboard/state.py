@@ -1,12 +1,15 @@
 """Session state, cached data loading and the municipality scope filter."""
 
+import base64
+import json
 import os
+import time
 
 import pandas as pd
 import streamlit as st
 
 from dashboard import data
-from dashboard.api import AuthFailed, BackendDown, DashboardApi, TokenExpired
+from dashboard.api import ApiError, AuthFailed, BackendDown, DashboardApi, Forbidden, ServiceUnavailable, TokenExpired
 from dashboard.live import LiveFeed
 
 BACKEND_URL = os.environ.get("BACKEND_API_URL", "http://localhost:8000")
@@ -28,6 +31,11 @@ RESOURCES = {
     "agent": ("/api/v1/agent-executions/", (), ("started_at", "completed_at")),
     "approvals": ("/api/v1/approvals/", (), ("created_at",)),
     "settlements": ("/api/v1/settlements/", ("approved_amount_tnd",), ("created_at",)),
+    "notifications": ("/api/v1/notifications/", (), ("created_at", "read_at")),
+    "users": ("/api/v1/admin/users/", (), ("date_joined", "last_login")),
+    "account_requests": ("/api/v1/admin/registration-requests/", (), ("submitted_at", "reviewed_at", "updated_at")),
+    "service_accounts": ("/api/v1/admin/service-accounts/", (), ("expires_at", "revoked_at", "last_rotated_at",
+                                                                  "created_at", "last_used_at")),
 }
 
 PRIVILEGED = {"REGIONAL_AUDITOR", "NATIONAL_ADMIN"}
@@ -65,16 +73,61 @@ def is_privileged():
 
 
 def sign_in(username, password):
-    st.session_state["auth"] = api().login(username, password)
+    a = api().login(username, password)
+    try:  # the full profile (email, names) for the header and profile page
+        a["user"] = {**a["user"], **api().get_json("/api/auth/me/", a["access"])}
+    except ApiError:
+        pass
+    st.session_state["auth"] = a
+    if "lang_chosen" not in st.session_state:
+        from dashboard import i18n
+        st.session_state["lang"] = i18n.default_for(a["user"])
 
 
-def sign_out():
+def _expires_at(token):
+    """exp claim of a JWT, read without verifying (the backend verifies; this only avoids a useless 401)."""
+    try:
+        part = token.split(".")[1]
+        return json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))).get("exp", 0)
+    except (IndexError, ValueError):
+        return 0
+
+
+def ensure_fresh_token():
+    """Renew the access token shortly before it expires."""
+    a = auth()
+    if a and _expires_at(a["access"]) - time.time() < 60:
+        renew_token()
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def public_municipalities():
+    """Municipalities offered on the sign-up form (public endpoint, no login needed)."""
+    return api().public_municipalities()
+
+
+def sign_up(username, email, password, municipality_id, first_name="", last_name=""):
+    """Register a new citizen account, then sign straight in with it."""
+    api().register(username, email, password, municipality_id, first_name, last_name)
+    sign_in(username, password)
+
+
+KEEP_ON_SIGN_OUT = {"lang", "lang_chosen", "login_role"}
+
+
+def sign_out(server=True):
+    """Blacklist the refresh token on the server, stop the live feed and forget everything else."""
+    a = auth()
+    if server and a:
+        api().logout(a["access"], a["refresh"])
     feed = st.session_state.get("live_feed")
     if feed is not None:
         feed.stop()
-    for key in ("auth", "scope", "live_feed", "live_key", "live_seen", "live_recent", "live_toasts"):
-        st.session_state.pop(key, None)
-    st.cache_data.clear()
+    for key in list(st.session_state.keys()):
+        if key not in KEEP_ON_SIGN_OUT:
+            del st.session_state[key]
+    _fetch.clear()
+    _stats.clear()
 
 
 def renew_token():
@@ -83,8 +136,8 @@ def renew_token():
     try:
         a["access"], a["refresh"] = api().refresh(a["refresh"])
     except AuthFailed:
-        sign_out()
-        st.warning("Your session expired. Please sign in again.")
+        sign_out(server=False)
+        st.session_state["flash"] = [("warning", "Your session has expired. Please log in again.")]
         st.rerun()
 
 
@@ -161,6 +214,96 @@ def live_feed():
     return feed
 
 
+# ---- actions -------------------------------------------------------------------------------
+def act(method, path, payload=None):
+    """Run a backend action as the signed-in user. Returns (ok, body_or_message).
+
+    Renews an expired access token once. On success the cached lists are dropped so every page
+    shows the new state. Failures come back as the backend's own explanation.
+    """
+    a = auth()
+    if not a:
+        return False, "Please sign in first."
+    for attempt in (1, 2):
+        try:
+            body = api().send(method, path, a["access"], payload)
+        except TokenExpired:
+            if attempt == 2:
+                return False, "Your session expired. Please sign in again."
+            renew_token()
+            continue
+        except Forbidden as exc:
+            return False, f"Not allowed: {exc}"
+        except ServiceUnavailable as exc:
+            return False, f"Service unavailable: {exc}"
+        except BackendDown as exc:
+            return False, str(exc)
+        except ApiError as exc:
+            return False, str(exc) or "The backend refused this action."
+        _fetch.clear()
+        _stats.clear()
+        return True, body
+    return False, "Unexpected error."
+
+
+def flash(kind, message):
+    """Show a message once, after the next rerun (st.rerun would otherwise erase it)."""
+    st.session_state.setdefault("flash", []).append((kind, message))
+
+
+def show_flash():
+    for kind, message in st.session_state.pop("flash", []):
+        getattr(st, kind)(message)
+
+
+@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
+def public_projects():
+    return api().public_projects()
+
+
 def refresh_data():
     """Drop cached API answers so the next run shows fresh numbers."""
     _fetch.clear()
+    _stats.clear()
+
+
+# ---- aggregates, notifications, generic reads ----------------------------------------------
+@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
+def _stats(access_token, fiscal_year):
+    return api().get_json("/api/v1/stats/overview/", access_token,
+                          params={"fiscal_year": fiscal_year} if fiscal_year else None)
+
+
+def stats(fiscal_year=None):
+    """Server-computed KPIs, scoped by the backend to what this account may see."""
+    a = auth()
+    try:
+        return _stats(a["access"], fiscal_year)
+    except TokenExpired:
+        renew_token()
+        return _stats(a["access"], fiscal_year)
+    except ApiError as exc:
+        st.error(f"⚠ {exc}")
+        return None
+
+
+def get(path, params=None):
+    """One GET as the signed-in user: (ok, body_or_message). Not cached (may be private)."""
+    a = auth()
+    for attempt in (1, 2):
+        try:
+            return True, api().get_json(path, a["access"], params)
+        except TokenExpired:
+            if attempt == 2:
+                return False, "Your session has expired. Please log in again."
+            renew_token()
+        except Forbidden as exc:
+            return False, f"Not allowed: {exc}"
+        except ApiError as exc:
+            return False, str(exc)
+    return False, "Unexpected error."
+
+
+def unread_count():
+    ok, body = get("/api/v1/notifications/unread-count/")
+    return body.get("unread", 0) if ok else 0

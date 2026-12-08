@@ -47,6 +47,7 @@ def test_register_login_refresh_logout_and_jwt_claims(api_client, municipalities
             "password": "StrongPassword!2026",
             "municipality_id": str(tunis.id),
             "preferred_dialect": "ar-TN",
+            "accept_terms": True,
         },
         format="json",
     )
