@@ -537,6 +537,10 @@ class MilestoneViewSet(viewsets.ReadOnlyModelViewSet):
     def submit_progress(self, request, pk=None):
         milestone = self.get_object()
         self.check_object_permissions(request, milestone)
+        if milestone.status == MilestoneStatus.VERIFIED:
+            # A human already verified it (and it may back a payment): progress can no longer be rewritten.
+            return Response({"detail": "This milestone is already verified; its progress can no longer change."},
+                            status=status.HTTP_400_BAD_REQUEST)
         serializer = MilestoneProgressSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         pct = serializer.validated_data["completion_percentage"]

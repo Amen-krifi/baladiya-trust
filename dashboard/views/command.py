@@ -25,30 +25,34 @@ def _context():
             f"{ui.e(u.get('governorate', ''))}"]
 
 
+def _ratio(part, whole):
+    return part / whole if part is not None and whole else None
+
+
 def _kpis(k, national):
     tiles = []
     if national:
-        tiles += [ui.kpi(t("governorates"), k["governorates"], "représentés", "◈", theme.NAVY),
-                  ui.kpi(t("municipalities"), k["municipalities"], "actives", "⌂", theme.NAVY)]
+        tiles += [ui.kpi(t("governorates"), k.get("governorates"), "représentés", "◈", theme.NAVY),
+                  ui.kpi(t("municipalities"), k.get("municipalities"), "actives", "⌂", theme.NAVY)]
     else:
-        tiles += [ui.kpi(t("municipalities"), k["municipalities"], "dans votre périmètre", "⌂", theme.NAVY)]
+        tiles += [ui.kpi(t("municipalities"), k.get("municipalities"), "dans votre périmètre", "⌂", theme.NAVY)]
     tiles += [
-        ui.kpi(t("citizens"), k["citizens"], "comptes citoyens actifs", "☺", theme.TEAL),
-        ui.kpi(t("budget"), data.compact(k["budget_tnd"]), "budget municipal total", "▣", theme.GOLD, unit="TND"),
-        ui.kpi(t("committed"), data.compact(k["committed_tnd"]), "réservé + alloué", "▤", theme.BLUE, unit="TND",
-               meter=k["committed_tnd"] / k["budget_tnd"] if k["budget_tnd"] else 0),
+        ui.kpi(t("citizens"), k.get("citizens"), "comptes citoyens actifs", "☺", theme.TEAL),
+        ui.kpi(t("budget"), data.compact(k.get("budget_tnd")), "budget municipal total", "▣", theme.GOLD, unit="TND"),
+        ui.kpi(t("committed"), data.compact(k.get("committed_tnd")), "réservé + alloué", "▤", theme.BLUE, unit="TND",
+               meter=_ratio(k.get("committed_tnd"), k.get("budget_tnd"))),
     ]
     row2 = [
-        ui.kpi(t("disbursed"), data.compact(k["disbursed_tnd"]), "payé", "✓", theme.GOOD, unit="TND",
-               meter=k["disbursed_tnd"] / k["committed_tnd"] if k["committed_tnd"] else 0),
-        ui.kpi(t("active_works"), k["active_projects"], f"{k['suspended_projects']} suspendus", "⚒", theme.TEAL),
-        ui.kpi(t("completed"), k["completed_projects"], "projets terminés", "✔", theme.GOOD),
-        ui.kpi(t("critical_anomalies"), k["critical_anomalies"], f"{k['open_anomalies']} ouvertes au total", "!",
+        ui.kpi(t("disbursed"), data.compact(k.get("disbursed_tnd")), "payé", "✓", theme.GOOD, unit="TND",
+               meter=_ratio(k.get("disbursed_tnd"), k.get("committed_tnd"))),
+        ui.kpi(t("active_works"), k.get("active_projects"), f"{k.get('suspended_projects', '—')} suspendus", "⚒", theme.TEAL),
+        ui.kpi(t("completed"), k.get("completed_projects"), "projets terminés", "✔", theme.GOOD),
+        ui.kpi(t("critical_anomalies"), k.get("critical_anomalies"), f"{k.get('open_anomalies', '—')} ouvertes au total", "!",
                theme.CRITICAL),
-        ui.kpi(t("pending_approvals"), k["pending_approvals"], "tranches + recommandations IA", "⚖", theme.WARNING),
+        ui.kpi(t("pending_approvals"), k.get("pending_approvals"), "tranches + recommandations IA", "⚖", theme.WARNING),
     ]
     if not national:
-        row2.append(ui.kpi(t("pending_inspections"), k["pending_inspections"], "à vérifier", "⌖", theme.VIOLET))
+        row2.append(ui.kpi(t("pending_inspections"), k.get("pending_inspections"), "à vérifier", "⌖", theme.VIOLET))
     ui.kpi_row(tiles)
     ui.kpi_row(row2)
 
@@ -162,6 +166,11 @@ def municipality_map(stats_rows, projects, anomalies, key, height=480):
         m.fit_bounds([[min(lats) - 0.05, min(lons) - 0.05], [max(lats) + 0.05, max(lons) + 0.05]])
     maps.legend(m)
     maps.show(m, key=key, height=height)
+    missing = sorted(f"{r['municipality']} ({r['governorate']})" for r in stats_rows
+                     if not (r.get("latitude") and r.get("longitude")))
+    if missing:  # say which communes are missing instead of dropping them silently
+        with st.expander(f"{len(missing)} commune(s) sans coordonnées enregistrées : absentes de la carte"):
+            st.caption(", ".join(missing))
 
 
 # ------------------------------------------------------------------ pages

@@ -27,12 +27,12 @@ from dashboard.i18n import t  # noqa: E402
 from dashboard.ui import components as ui  # noqa: E402
 from dashboard.ui import theme  # noqa: E402
 from dashboard.views import (  # noqa: E402
-    account, account_requests, ai_center, blockchain, budgeting, citizen, command, geo_monitoring, proposals, qf_admin,
+    account, account_requests, ai_center, blockchain, budgeting, citizen, command, contractor, geo_monitoring, proposals, qf_admin,
     registration, reports, service, sites, telemetry, users,
 )
 
 DEMO_ACCOUNTS = [a.strip() for a in os.environ.get("DASHBOARD_DEMO_ACCOUNTS",
-                                                   "demo-admin,demo-auditor,demo-citizen").split(",") if a.strip()]
+                                                   "demo-admin,demo-auditor,demo-citizen,demo-contractor").split(",") if a.strip()]
 DIALECTS = {"ar-TN": "Darja (ar-TN)", "fr-TN": "Français (fr-TN)", "ar": "العربية", "en": "English"}
 
 theme.inject_css(rtl=i18n.is_rtl())
@@ -111,7 +111,7 @@ def _role_picker():
 
 def _demo_role(name):
     for part, role in (("admin", "NATIONAL_ADMIN"), ("auditor", "REGIONAL_AUDITOR"), ("citizen", "COOP_MEMBER"),
-                       ("service", "AGENT_SERVICE")):
+                       ("contractor", "COOP_MEMBER"), ("service", "AGENT_SERVICE")):
         if part in name:
             return role
     return None
@@ -302,6 +302,8 @@ def pages_for(role):
             t("nav_trust"): [page("chain", blockchain.render, t("p_chain"), "⛓️")],
             t("nav_account"): account_pages,
         }
+        if state.user().get("is_contractor"):  # the backend still checks each assignment
+            groups[t("nav_participation")].append(page("worksites", contractor.render, "Mes chantiers", "🏗️"))
         return groups, reg
     national = role == "NATIONAL_ADMIN"
     home = (page("national", command.render_national, t("p_national"), "🇹🇳", default=True) if national

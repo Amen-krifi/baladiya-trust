@@ -130,8 +130,12 @@ def tnd(value, decimals=0):
 
 
 def compact(value):
-    """1.2M / 820k / 950 for big numbers in KPI tiles."""
+    """1.2M / 820k / 950 for big numbers in KPI tiles. None stays None (shown as unavailable)."""
+    if value is None:
+        return None
     v = float(value)
+    if v != v:
+        return None
     if abs(v) >= 1_000_000:
         return f"{v / 1_000_000:.1f}M"
     if abs(v) >= 10_000:

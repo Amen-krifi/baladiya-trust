@@ -347,3 +347,20 @@ def test_assigned_projects_only_for_explicit_assignments(world):
     r = as_user(contractor).get("/api/v1/projects/assigned/")
     assert [p["title"] for p in r.data] == ["Mine"]
     assert as_user(world["citizen"]).get("/api/v1/projects/assigned/").data == []
+    # Progress only on assigned projects, and never on a milestone a human already verified
+    from apps.works.models import Milestone
+
+    other = WorkProject.objects.get(title="Other")
+    m_mine = Milestone.objects.create(project=mine, sequence_number=1, title="Terrassement")
+    m_other = Milestone.objects.create(project=other, sequence_number=1, title="Terrassement")
+    c = as_user(contractor)
+    assert c.post(f"/api/v1/milestones/{m_mine.id}/submit-progress/", {"completion_percentage": 60},
+                  format="json").status_code == 200
+    assert c.post(f"/api/v1/milestones/{m_other.id}/submit-progress/", {"completion_percentage": 60},
+                  format="json").status_code == 403
+    m_mine.status = "VERIFIED"
+    m_mine.save()
+    assert c.post(f"/api/v1/milestones/{m_mine.id}/submit-progress/", {"completion_percentage": 10},
+                  format="json").status_code == 400
+    m_mine.refresh_from_db()
+    assert m_mine.status == "VERIFIED"
