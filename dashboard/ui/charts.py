@@ -11,7 +11,7 @@ def show(fig, height=320, key=None, scroll_zoom=False):
     """Render a figure. Scroll-zoom stays off so the mouse wheel scrolls the page, not the chart or map."""
     fig.update_layout(height=height)
     config = {**theme.PLOTLY_CONFIG, "scrollZoom": scroll_zoom}
-    st.plotly_chart(fig, use_container_width=True, config=config, key=key)
+    st.plotly_chart(fig, width="stretch", config=config, key=key)
 
 
 def budget_bars(rows):

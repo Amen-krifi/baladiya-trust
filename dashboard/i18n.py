@@ -1,0 +1,231 @@
+"""Central translation dictionary: French (default for staff), English, Arabic and Tunisian Darja.
+
+t("key") returns the label in the session language; a missing Darja label falls back to Arabic, and any
+missing label falls back to French, then to the key itself (so a forgotten key is visible, not a crash).
+Citizen-written text (proposals, messages) is never translated: it is shown exactly as submitted.
+"""
+
+import streamlit as st
+
+LANGS = {"fr": "Français", "en": "English", "ar": "العربية", "tn": "تونسي (Darja)"}
+RTL = {"ar", "tn"}
+FALLBACK = {"tn": "ar", "ar": "fr", "en": "fr"}
+
+T = {
+    # ---- brand / landing
+    "brand": {"fr": "BALADIYA-TRUST", "en": "BALADIYA-TRUST", "ar": "بلدية-ترست"},
+    "tagline": {"fr": "Gouvernance municipale transparente. Budget participatif. Travaux publics de confiance.",
+                "en": "Transparent Municipal Governance. Participatory Budgeting. Trusted Public Works.",
+                "ar": "حوكمة بلدية شفافة. ميزانية تشاركية. أشغال عمومية موثوقة.",
+                "tn": "بلدية شفافة، ميزانية نقرّروها مع بعضنا، وخدمات عمومية نثقو فيها."},
+    "intro": {"fr": "Les citoyens proposent et financent les projets de leur commune ; les auditeurs vérifient "
+                    "les chantiers sur le terrain ; chaque paiement est approuvé par un humain et inscrit sur la blockchain.",
+              "en": "Citizens propose and fund projects for their municipality; auditors check worksites in the field; "
+                    "every payment is approved by a person and recorded on the blockchain.",
+              "ar": "يقترح المواطنون مشاريع بلديتهم ويموّلونها؛ يتحقق المدققون من الأشغال ميدانيًا؛ "
+                    "وكل دفعة يوافق عليها إنسان وتُسجَّل على سلسلة الكتل.",
+              "tn": "تنجم تقترح مشاريع لبلديتك وتساهم فيها؛ المراقبين يثبّتو في الحضاير؛ وكل خلاص يوافق عليه "
+                    "عبد ويتسجّل في البلوكتشين."},
+    "feat_qf": {"fr": "Financement quadratique", "en": "Quadratic funding", "ar": "التمويل التربيعي"},
+    "feat_qf_d": {"fr": "le nombre de soutiens compte plus que les gros montants",
+                  "en": "many supporters count more than big wallets", "ar": "عدد الداعمين أهم من حجم المبالغ"},
+    "feat_gps": {"fr": "Inspections géolocalisées", "en": "Geo-verified inspections", "ar": "تفقدات محددة جغرافيًا"},
+    "feat_gps_d": {"fr": "chaque rapport est comparé au périmètre du chantier",
+                   "en": "each report is checked against the worksite radius", "ar": "كل تقرير يُقارن بمحيط الورشة"},
+    "feat_chain": {"fr": "Reçus vérifiables", "en": "Verifiable receipts", "ar": "إيصالات قابلة للتحقق"},
+    "feat_chain_d": {"fr": "paiements réglés via un contrat intelligent",
+                     "en": "payments settled through a smart contract", "ar": "مدفوعات عبر عقد ذكي"},
+    "language": {"fr": "Langue", "en": "Language", "ar": "اللغة", "tn": "اللغة"},
+    "backend_online": {"fr": "Serveur en ligne", "en": "Backend online", "ar": "الخادم متصل"},
+    "backend_offline": {"fr": "Serveur hors ligne", "en": "Backend offline", "ar": "الخادم غير متصل"},
+    # ---- auth
+    "sign_in": {"fr": "Se connecter", "en": "Sign in", "ar": "تسجيل الدخول", "tn": "أدخل"},
+    "create_account": {"fr": "Créer un compte", "en": "Create account", "ar": "إنشاء حساب", "tn": "اعمل حساب"},
+    "forgot_password": {"fr": "Mot de passe oublié", "en": "Forgot password", "ar": "نسيت كلمة المرور",
+                        "tn": "نسيت كلمة السر"},
+    "username_or_email": {"fr": "Nom d'utilisateur ou e-mail", "en": "Username or email",
+                          "ar": "اسم المستخدم أو البريد الإلكتروني"},
+    "username": {"fr": "Nom d'utilisateur", "en": "Username", "ar": "اسم المستخدم"},
+    "email": {"fr": "E-mail", "en": "Email", "ar": "البريد الإلكتروني"},
+    "password": {"fr": "Mot de passe", "en": "Password", "ar": "كلمة المرور", "tn": "كلمة السر"},
+    "confirm_password": {"fr": "Confirmer le mot de passe", "en": "Confirm password", "ar": "تأكيد كلمة المرور"},
+    "first_name": {"fr": "Prénom", "en": "First name", "ar": "الاسم"},
+    "last_name": {"fr": "Nom", "en": "Last name", "ar": "اللقب"},
+    "governorate": {"fr": "Gouvernorat", "en": "Governorate", "ar": "الولاية"},
+    "municipality": {"fr": "Commune", "en": "Municipality", "ar": "البلدية"},
+    "preferred_language": {"fr": "Langue / dialecte préféré", "en": "Preferred language / dialect",
+                           "ar": "اللغة / اللهجة المفضلة"},
+    "coop_member_q": {"fr": "Je suis membre d'une coopérative ou association locale (facultatif)",
+                      "en": "I am a member of a local cooperative or association (optional)",
+                      "ar": "أنا عضو في تعاونية أو جمعية محلية (اختياري)"},
+    "accept_terms": {"fr": "J'accepte les conditions d'utilisation et la politique de confidentialité",
+                     "en": "I accept the terms of use and the privacy policy",
+                     "ar": "أوافق على شروط الاستخدام وسياسة الخصوصية"},
+    "remember_me": {"fr": "Rester connecté sur cet onglet", "en": "Keep me signed in on this tab",
+                    "ar": "إبقائي متصلًا في هذه النافذة"},
+    "send_reset": {"fr": "Envoyer le lien", "en": "Send reset link", "ar": "إرسال الرابط"},
+    "new_password": {"fr": "Nouveau mot de passe", "en": "New password", "ar": "كلمة مرور جديدة"},
+    "set_password": {"fr": "Changer le mot de passe", "en": "Change password", "ar": "تغيير كلمة المرور"},
+    "err_empty_user": {"fr": "Saisissez votre nom d'utilisateur ou e-mail.", "en": "Enter your username or email.",
+                       "ar": "أدخل اسم المستخدم أو البريد الإلكتروني."},
+    "err_empty_pw": {"fr": "Saisissez votre mot de passe.", "en": "Enter your password.", "ar": "أدخل كلمة المرور."},
+    "err_pw_match": {"fr": "Les deux mots de passe ne correspondent pas.", "en": "The two passwords do not match.",
+                     "ar": "كلمتا المرور غير متطابقتين."},
+    "err_terms": {"fr": "Vous devez accepter les conditions pour créer un compte.",
+                  "en": "You must accept the terms to create an account.", "ar": "يجب قبول الشروط لإنشاء حساب."},
+    "err_session": {"fr": "Votre session a expiré. Veuillez vous reconnecter.",
+                    "en": "Your session has expired. Please log in again.",
+                    "ar": "انتهت صلاحية الجلسة. يرجى تسجيل الدخول من جديد."},
+    "err_backend": {"fr": "Le service est momentanément indisponible. Réessayez dans un instant.",
+                    "en": "The backend service is temporarily unavailable. Please try again.",
+                    "ar": "الخدمة غير متاحة مؤقتًا. حاول مرة أخرى."},
+    "public_signup_note": {"fr": "Les comptes créés ici sont des comptes citoyens (COOP_MEMBER). Les comptes "
+                                 "d'auditeur et d'administrateur sont créés par un administrateur national.",
+                           "en": "Accounts created here are citizen accounts (COOP_MEMBER). Auditor and admin "
+                                 "accounts are created by a national administrator.",
+                           "ar": "الحسابات المنشأة هنا حسابات مواطنين. حسابات المدققين والمشرفين ينشئها مشرف وطني."},
+    # ---- roles
+    "role_NATIONAL_ADMIN": {"fr": "Administrateur national", "en": "National admin", "ar": "مشرف وطني"},
+    "role_REGIONAL_AUDITOR": {"fr": "Auditeur régional", "en": "Regional auditor", "ar": "مدقق جهوي"},
+    "role_COOP_MEMBER": {"fr": "Citoyen", "en": "Citizen", "ar": "مواطن", "tn": "مواطن"},
+    "role_AGENT_SERVICE": {"fr": "Compte de service", "en": "Service account", "ar": "حساب خدمة"},
+    # ---- sidebar / header
+    "sign_out": {"fr": "Se déconnecter", "en": "Sign out", "ar": "تسجيل الخروج", "tn": "اخرج"},
+    "refresh": {"fr": "Actualiser", "en": "Refresh", "ar": "تحديث"},
+    "notifications": {"fr": "Notifications", "en": "Notifications", "ar": "الإشعارات", "tn": "التنبيهات"},
+    "profile": {"fr": "Profil", "en": "Profile", "ar": "الملف الشخصي", "tn": "حسابي"},
+    "unread": {"fr": "non lues", "en": "unread", "ar": "غير مقروءة"},
+    "all_municipalities": {"fr": "Toutes les communes", "en": "All municipalities", "ar": "كل البلديات"},
+    "scope": {"fr": "Périmètre", "en": "Scope", "ar": "النطاق"},
+    "live_updates": {"fr": "Mettre à jour en direct", "en": "Update pages on new events", "ar": "تحديث مباشر"},
+    "today": {"fr": "Aujourd'hui", "en": "Today", "ar": "اليوم"},
+    "last_update": {"fr": "Dernière mise à jour", "en": "Last update", "ar": "آخر تحديث"},
+    # ---- navigation groups and pages
+    "nav_home": {"fr": "Accueil", "en": "Home", "ar": "الرئيسية", "tn": "الرئيسية"},
+    "nav_participation": {"fr": "Participation", "en": "Participation", "ar": "المشاركة", "tn": "شارك"},
+    "nav_monitoring": {"fr": "Surveillance", "en": "Monitoring", "ar": "المراقبة"},
+    "nav_decisions": {"fr": "Décisions", "en": "Decisions", "ar": "القرارات"},
+    "nav_trust": {"fr": "Confiance", "en": "Trust", "ar": "الثقة"},
+    "nav_admin": {"fr": "Administration", "en": "Administration", "ar": "الإدارة"},
+    "nav_account": {"fr": "Compte", "en": "Account", "ar": "الحساب", "tn": "حسابي"},
+    "p_national": {"fr": "Tableau national", "en": "National dashboard", "ar": "اللوحة الوطنية"},
+    "p_regional": {"fr": "Centre régional", "en": "Regional center", "ar": "المركز الجهوي"},
+    "p_portal": {"fr": "Mon portail", "en": "My portal", "ar": "بوابتي", "tn": "البوابة متاعي"},
+    "p_discover": {"fr": "Projets municipaux", "en": "Municipal projects", "ar": "مشاريع البلدية", "tn": "مشاريع البلدية"},
+    "p_proposals_mine": {"fr": "Mes propositions", "en": "My proposals", "ar": "مقترحاتي", "tn": "اقتراحاتي"},
+    "p_funding": {"fr": "Participer au financement", "en": "Participate in funding", "ar": "المساهمة في التمويل",
+                  "tn": "ساهم في التمويل"},
+    "p_history": {"fr": "Mon historique", "en": "My history", "ar": "سجلّي", "tn": "التاريخ متاعي"},
+    "p_sites": {"fr": "Chantiers", "en": "Construction sites", "ar": "الحضائر"},
+    "p_telemetry": {"fr": "Télémétrie & anomalies", "en": "Telemetry & anomalies", "ar": "القياسات والشذوذ"},
+    "p_geo": {"fr": "Géo-surveillance", "en": "Geo monitoring", "ar": "المراقبة الجغرافية"},
+    "p_proposals": {"fr": "Propositions citoyennes", "en": "Citizen proposals", "ar": "مقترحات المواطنين"},
+    "p_qf": {"fr": "Financement quadratique", "en": "Quadratic funding", "ar": "التمويل التربيعي"},
+    "p_budget": {"fr": "Budget & QF", "en": "Budget & QF", "ar": "الميزانية"},
+    "p_ai": {"fr": "Centre IA", "en": "AI center", "ar": "مركز الذكاء الاصطناعي", "tn": "المساعد"},
+    "p_assistant": {"fr": "Assistant IA", "en": "AI assistant", "ar": "المساعد الذكي", "tn": "المساعد"},
+    "p_approvals": {"fr": "Approbations", "en": "Approvals", "ar": "الموافقات"},
+    "p_chain": {"fr": "Transparence blockchain", "en": "Blockchain transparency", "ar": "شفافية سلسلة الكتل",
+                "tn": "شفافية البلوكتشين"},
+    "p_reports": {"fr": "Rapports", "en": "Reports", "ar": "التقارير"},
+    "p_users": {"fr": "Utilisateurs", "en": "Users", "ar": "المستخدمون"},
+    "p_service": {"fr": "Supervision du service", "en": "Service monitor", "ar": "مراقبة الخدمة"},
+    "p_works": {"fr": "Travaux publics", "en": "Public works", "ar": "الأشغال العمومية"},
+    # ---- page headers
+    "h_national": {"fr": "Tableau de bord national de gouvernance", "en": "National Governance Dashboard",
+                   "ar": "لوحة الحوكمة الوطنية"},
+    "s_national": {"fr": "Vue nationale des budgets municipaux, des travaux publics, de la participation citoyenne "
+                         "et de la surveillance assistée par l'IA.",
+                   "en": "National overview of municipal budgets, public works, citizen participation, and "
+                         "AI-assisted monitoring.",
+                   "ar": "نظرة وطنية على ميزانيات البلديات والأشغال العمومية ومشاركة المواطنين والمراقبة بالذكاء الاصطناعي."},
+    "h_regional": {"fr": "Centre de surveillance régional", "en": "Regional Monitoring Center", "ar": "مركز المراقبة الجهوي"},
+    "s_regional": {"fr": "Les communes, chantiers, anomalies et décisions de votre périmètre.",
+                   "en": "Municipalities, worksites, anomalies and decisions within your scope.",
+                   "ar": "البلديات والحضائر والشذوذ والقرارات ضمن نطاقك."},
+    "h_portal": {"fr": "Portail de participation citoyenne", "en": "Citizen Participation Portal",
+                 "ar": "بوابة مشاركة المواطنين", "tn": "بوابة مشاركة المواطنين"},
+    "welcome": {"fr": "Bienvenue", "en": "Welcome", "ar": "مرحبًا", "tn": "مرحبا بيك"},
+    "h_ai": {"fr": "Centre d'intelligence municipale IA", "en": "AI Municipal Intelligence Center",
+             "ar": "مركز الذكاء البلدي", "tn": "المساعد البلدي"},
+    "h_chain": {"fr": "Transparence & vérification blockchain", "en": "Blockchain Transparency & Verification",
+                "ar": "الشفافية والتحقق عبر سلسلة الكتل"},
+    "h_funding": {"fr": "Participer au financement municipal", "en": "Participate in Municipal Funding",
+                  "ar": "المساهمة في التمويل البلدي", "tn": "ساهم في تمويل بلديتك"},
+    # ---- common
+    "no_data": {"fr": "Aucune donnée pour le moment.", "en": "No data yet.", "ar": "لا توجد بيانات بعد."},
+    "no_projects": {"fr": "Aucun projet n'est disponible dans cette commune pour le moment.",
+                    "en": "No projects are currently available in this municipality.",
+                    "ar": "لا توجد مشاريع متاحة في هذه البلدية حاليًا."},
+    "search": {"fr": "Rechercher", "en": "Search", "ar": "بحث", "tn": "لوّج"},
+    "category": {"fr": "Catégorie", "en": "Category", "ar": "الصنف"},
+    "status": {"fr": "Statut", "en": "Status", "ar": "الحالة"},
+    "all": {"fr": "Tous", "en": "All", "ar": "الكل"},
+    "save": {"fr": "Enregistrer", "en": "Save", "ar": "حفظ"},
+    "cancel": {"fr": "Annuler", "en": "Cancel", "ar": "إلغاء"},
+    "confirm": {"fr": "Confirmer", "en": "Confirm", "ar": "تأكيد"},
+    "details": {"fr": "Détails", "en": "Details", "ar": "التفاصيل"},
+    "back": {"fr": "← Retour", "en": "← Back", "ar": "رجوع →"},
+    "mark_all_read": {"fr": "Tout marquer comme lu", "en": "Mark all as read", "ar": "تعليم الكل كمقروء"},
+    "mark_read": {"fr": "Marquer comme lu", "en": "Mark as read", "ar": "تعليم كمقروء"},
+    "budget": {"fr": "Budget", "en": "Budget", "ar": "الميزانية"},
+    "committed": {"fr": "Engagé", "en": "Committed", "ar": "ملتزم به"},
+    "disbursed": {"fr": "Décaissé", "en": "Disbursed", "ar": "مصروف"},
+    "active_works": {"fr": "Chantiers actifs", "en": "Active works", "ar": "أشغال جارية"},
+    "completed": {"fr": "Terminés", "en": "Completed", "ar": "منتهية"},
+    "critical_anomalies": {"fr": "Anomalies critiques", "en": "Critical anomalies", "ar": "شذوذ حرج"},
+    "pending_approvals": {"fr": "Approbations en attente", "en": "Pending approvals", "ar": "موافقات معلّقة"},
+    "pending_inspections": {"fr": "Inspections en attente", "en": "Pending inspections", "ar": "تفقدات معلّقة"},
+    "citizens": {"fr": "Citoyens inscrits", "en": "Registered citizens", "ar": "مواطنون مسجلون"},
+    "municipalities": {"fr": "Communes", "en": "Municipalities", "ar": "البلديات"},
+    "governorates": {"fr": "Gouvernorats", "en": "Governorates", "ar": "الولايات"},
+    "alerts": {"fr": "Alertes", "en": "Alerts", "ar": "التنبيهات"},
+    "map": {"fr": "Carte", "en": "Map", "ar": "الخريطة"},
+    "export": {"fr": "Exporter", "en": "Export", "ar": "تصدير"},
+}
+
+
+def lang():
+    return st.session_state.get("lang", "fr")
+
+
+def t(key, **kw):
+    code = lang()
+    entry = T.get(key)
+    if entry is None:
+        return key
+    text = entry.get(code)
+    while text is None and code in FALLBACK:
+        code = FALLBACK[code]
+        text = entry.get(code)
+    text = text if text is not None else key
+    return text.format(**kw) if kw else text
+
+
+def is_rtl():
+    return lang() in RTL
+
+
+def default_for(user):
+    """Staff interface defaults to French; citizens get their preferred dialect."""
+    if user.get("role") != "COOP_MEMBER":
+        return "fr"
+    dialect = (user.get("preferred_dialect") or "").lower()
+    if dialect.startswith("fr"):
+        return "fr"
+    if dialect.startswith("en"):
+        return "en"
+    if dialect in ("ar", "ar-sa", "ar-msa"):
+        return "ar"
+    return "tn" if dialect.startswith("ar") else "fr"
+
+
+def selector(key="lang_select", label_visibility="visible"):
+    codes = list(LANGS)
+    current = lang()
+    choice = st.selectbox(t("language"), codes, index=codes.index(current) if current in codes else 0,
+                          format_func=LANGS.get, key=key, label_visibility=label_visibility)
+    if choice != current:
+        st.session_state["lang"] = choice
+        st.session_state["lang_chosen"] = True  # keep the user's choice over role defaults
+        st.rerun()

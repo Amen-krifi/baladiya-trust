@@ -6,7 +6,11 @@ endpoint: the backend applies all the rules (roles, municipality scope, human ap
 the dashboard only shows what the backend answered, including its refusals.
 """
 
+import logging
+
 import requests
+
+log = logging.getLogger("baladiya.dashboard.api")  # method, path and status only: never bodies or tokens
 
 LOGIN_PATH = "/api/auth/login/"
 REFRESH_PATH = "/api/auth/refresh/"
@@ -14,6 +18,10 @@ READY_PATH = "/api/ready/"
 REGISTER_PATH = "/api/auth/register/"
 MUNICIPALITIES_PATH = "/api/auth/municipalities/"
 PUBLIC_PROJECTS_PATH = "/api/v1/public/projects/"
+LOGOUT_PATH = "/api/auth/logout/"
+RESET_PATH = "/api/auth/password/reset/"
+RESET_CONFIRM_PATH = "/api/auth/password/reset/confirm/"
+GRAPHQL_PATH = "/graphql/"
 MAX_PAGES = 40  # safety stop: 40 pages x 25 rows = 1000 rows per resource
 
 
@@ -39,6 +47,10 @@ class RegistrationFailed(ApiError):
     def __init__(self, errors):
         self.errors = errors
         super().__init__("; ".join(f"{field}: {' '.join(msgs)}" for field, msgs in errors.items()))
+
+
+class RateLimited(ApiError):
+    """HTTP 429: too many attempts in a short time."""
 
 
 class Forbidden(ApiError):
@@ -90,6 +102,7 @@ class DashboardApi:
             r = self.session.request(method, url, timeout=self.timeout, **kwargs)
         except requests.RequestException as exc:
             raise BackendDown(f"Cannot reach the backend at {self.base_url} ({exc.__class__.__name__}).") from None
+        log.info("%s %s -> %s", method, url.split("?")[0].replace(self.base_url, ""), r.status_code)
         if r.status_code >= 500:
             raise BackendDown(f"The backend answered HTTP {r.status_code}.")
         return r
@@ -103,8 +116,11 @@ class DashboardApi:
     def login(self, username, password):
         """Return {'access', 'refresh', 'user'}; raises AuthFailed on bad credentials."""
         r = self._call("POST", LOGIN_PATH, json={"username": username, "password": password})
+        if r.status_code == 429:
+            raise RateLimited("Too many sign-in attempts. Wait a minute and try again.")
         if r.status_code != 200:
-            raise AuthFailed("Wrong username or password.")
+            # The backend answers the same for a wrong password and an inactive account (no account probing).
+            raise AuthFailed("Wrong username/email or password, or the account is inactive.")
         data = r.json()
         return {"access": data["access"], "refresh": data["refresh"], "user": data.get("user") or {}}
 
@@ -116,7 +132,7 @@ class DashboardApi:
         body = r.json()
         return body if isinstance(body, list) else body.get("results", [])
 
-    def register(self, username, email, password, municipality_id, first_name="", last_name=""):
+    def register(self, username, email, password, municipality_id, first_name="", last_name="", preferred_dialect=None):
         """Create a citizen (COOP_MEMBER) account; raises RegistrationFailed with field errors."""
         payload = {
             "username": username,
@@ -126,6 +142,8 @@ class DashboardApi:
             "last_name": last_name,
             "municipality_id": municipality_id,
         }
+        if preferred_dialect:
+            payload["preferred_dialect"] = preferred_dialect
         r = self._call("POST", REGISTER_PATH, json=payload)
         if r.status_code != 201:
             try:
@@ -143,7 +161,7 @@ class DashboardApi:
         body = r.json()
         return body if isinstance(body, list) else body.get("results", [])
 
-    def send(self, method, path, access_token, payload=None):
+    def send(self, method, path, access_token, payload=None, params=None, data=None, files=None):
         """Call a backend action and return its JSON body.
 
         Raises TokenExpired (401), Forbidden (403), ServiceUnavailable (503, with the backend's reason),
@@ -152,16 +170,27 @@ class DashboardApi:
         url = self.base_url + path
         headers = {"Authorization": f"Bearer {access_token}"}
         try:
-            r = self.session.request(method, url, timeout=max(self.timeout, 60.0), headers=headers,
-                                     **({"json": payload} if payload is not None else {}))
+            kwargs = {"params": params}
+            if files is not None:
+                kwargs.update(files=files, data=data or {})
+            elif payload is not None:
+                kwargs["json"] = payload
+            r = self.session.request(method, url, timeout=max(self.timeout, 60.0), headers=headers, **kwargs)
+        except requests.Timeout:
+            raise BackendDown("The backend took too long to answer. Please try again.") from None
         except requests.RequestException as exc:
             raise BackendDown(f"Cannot reach the backend at {self.base_url} ({exc.__class__.__name__}).") from None
+        log.info("%s %s -> %s", method, path, r.status_code)
+        if r.status_code == 204:
+            return {}
         try:
             body = r.json()
         except ValueError:
             body = {"detail": f"HTTP {r.status_code}"}
-        if r.status_code in (200, 201):
+        if r.status_code in (200, 201, 202, 205):
             return body
+        if r.status_code == 429:
+            raise RateLimited("Too many requests. Wait a minute and try again.")
         if r.status_code == 401:
             raise TokenExpired("Access token refused.")
         if r.status_code == 403:
@@ -171,6 +200,56 @@ class DashboardApi:
         if r.status_code >= 500:
             raise BackendDown(f"The backend answered HTTP {r.status_code}.")
         raise ApiError(error_message(body))
+
+    def logout(self, access_token, refresh_token):
+        """Blacklist the refresh token on the server (best effort: the local session is cleared anyway)."""
+        try:
+            self._call("POST", LOGOUT_PATH, json={"refresh": refresh_token},
+                       headers={"Authorization": f"Bearer {access_token}"})
+        except BackendDown:
+            pass
+
+    def password_reset(self, email):
+        r = self._call("POST", RESET_PATH, json={"email": email})
+        if r.status_code == 429:
+            raise RateLimited("Too many requests. Wait a minute and try again.")
+        if r.status_code != 200:
+            raise ApiError(error_message(r.json()) if r.content else f"HTTP {r.status_code}")
+        return r.json().get("detail", "")
+
+    def password_reset_confirm(self, uid, token, new_password):
+        r = self._call("POST", RESET_CONFIRM_PATH, json={"uid": uid, "token": token, "new_password": new_password})
+        if r.status_code == 429:
+            raise RateLimited("Too many attempts. Wait a minute and try again.")
+        if r.status_code != 200:
+            raise ApiError(error_message(r.json()) if r.content else f"HTTP {r.status_code}")
+        return r.json().get("detail", "")
+
+    def get_json(self, path, access_token, params=None):
+        """GET one resource or one page (no pagination following)."""
+        return self.send("GET", path, access_token, params=params)
+
+    def post(self, path, access_token, payload=None):
+        return self.send("POST", path, access_token, payload)
+
+    def patch(self, path, access_token, payload):
+        return self.send("PATCH", path, access_token, payload)
+
+    def put(self, path, access_token, payload):
+        return self.send("PUT", path, access_token, payload)
+
+    def delete(self, path, access_token):
+        return self.send("DELETE", path, access_token)
+
+    def upload(self, path, access_token, files, data=None):
+        """multipart/form-data upload (e.g. inspection evidence)."""
+        return self.send("POST", path, access_token, data=data, files=files)
+
+    def graphql(self, query, access_token, variables=None):
+        body = self.send("POST", GRAPHQL_PATH, access_token, {"query": query, "variables": variables or {}})
+        if body.get("errors"):
+            raise ApiError("; ".join(e.get("message", "GraphQL error") for e in body["errors"]))
+        return body.get("data") or {}
 
     def refresh(self, refresh_token):
         """Return a new access token (and maybe a rotated refresh token)."""

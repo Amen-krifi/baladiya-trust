@@ -1,91 +1,166 @@
-"""Blockchain ledger: settlements and on-chain receipts, exactly as the backend reports them.
+"""Blockchain Transparency & Verification.
 
-The dashboard never invents a status: a tranche is "paid" only when the
-backend says the settlement is confirmed on-chain.
+Statuses come straight from the backend; "Verify on-chain" asks the smart contract itself through
+GET /api/v1/chain/settlements/<id>/verify/. The page never claims more than the contract checks.
 """
 
+import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
 from dashboard import data, state
+from dashboard.i18n import t
 from dashboard.ui import charts
 from dashboard.ui import components as ui
 from dashboard.ui import theme
 
 
+def _receipts(sets):
+    approvals = state.load("approvals") if state.is_privileged() else pd.DataFrame()
+    runs = state.load("agent") if state.is_privileged() else pd.DataFrame()
+    exec_of = dict(zip(approvals["id"], approvals["agent_execution_id"])) if not approvals.empty else {}
+    thread_of = dict(zip(runs["id"], runs["thread_id"])) if not runs.empty else {}
+    rows = []
+    for s in sets.itertuples():
+        r = s.receipt or {}
+        rows.append({"settlement_id": s.id, "timestamp": r.get("verified_at") or s.created_at,
+                     "thread_id": thread_of.get(exec_of.get(s.approval_record), "—"), "network": s.network,
+                     "chain_id": s.chain_id, "block": r.get("block_number"), "tx": r.get("transaction_hash") or "",
+                     "commitment": s.commitment_hash or "", "settlement_status": s.status,
+                     "verification": r.get("confirmation_status", "NO_RECEIPT"), "contract": s.contract_address,
+                     "event": r.get("event_name", ""), "event_payload": r.get("event_payload_summary") or {},
+                     "tx_status": r.get("transaction_status"), "amount": s.approved_amount_tnd, "project": s.project})
+    df = pd.DataFrame(rows)
+    if not df.empty:
+        df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True, errors="coerce", format="ISO8601")
+    return df
+
+
 def render():
+    ui.page_header(t("h_chain"), "Chaque tranche approuvée est réglée par le contrat intelligent ; les reçus ne "
+                                 "peuvent plus être modifiés ensuite.", t("nav_trust"))
     sets = state.load("settlements")
-    projects = state.names(state.load("projects"))
-    ui.hero("Blockchain ledger", "Payments you can", "verify yourself.",
-            "Each approved tranche is settled through Person C's smart contract. Receipts cannot be edited afterwards.")
-    if sets.empty:
-        ui.empty("⛓️", "No settlements yet", "Approved tranches will be settled on-chain and listed here.")
+    tabs = st.tabs(["Vue d'ensemble", "Reçus", "Vérifier une transaction", "Confidentialité"])
+    df = _receipts(sets) if not sets.empty else pd.DataFrame()
+    with tabs[0]:
+        _overview(sets, df)
+    with tabs[1]:
+        _table(df)
+    with tabs[2]:
+        _verify(df)
+    with tabs[3]:
+        _privacy()
+
+
+def _overview(sets, df):
+    if df.empty:
+        ui.empty("⛓", "Aucun règlement", "Les tranches approuvées seront réglées sur la blockchain et listées ici.")
         return
-
-    ok = sets[sets["status"] == "SETTLEMENT_CONFIRMED"]
-    pending = sets[sets["status"] == "SETTLEMENT_PENDING"]
-    problems = sets[~sets["status"].isin(["SETTLEMENT_CONFIRMED", "SETTLEMENT_PENDING"])]
+    latest = df.sort_values("block", ascending=False, na_position="last").iloc[0]
     ui.kpi_row([
-        ui.kpi("Settled on-chain", data.compact(ok["approved_amount_tnd"].sum()), f"{len(ok)} confirmed settlements",
-               "⛓️", theme.GREEN, unit="TND"),
-        ui.kpi("Waiting for the chain", len(pending), data.tnd(pending["approved_amount_tnd"].sum()), "⏳", theme.WARNING),
-        ui.kpi("Failed / reverted", len(problems), "need a retry by Person C's service", "✕", theme.CRITICAL),
-        ui.kpi("Network", sets["network"].iloc[0], f"chain id {sets['chain_id'].iloc[0]}", "🌐", theme.VIOLET),
+        ui.kpi("Reçus", int((df["tx"] != "").sum()), f"{len(df)} règlements", "⛓", theme.NAVY),
+        ui.kpi("Vérifiés", int((df["verification"] == "CONFIRMED").sum()), "reçu + événement vérifiés", "✓", theme.GOOD),
+        ui.kpi("Non vérifiés", int((df["verification"] != "CONFIRMED").sum()), "en attente, échoués ou sans reçu", "!",
+               theme.WARNING),
+        ui.kpi("Réseau", f"{latest['network']}", f"chain id {latest['chain_id']}", "◈", theme.VIOLET),
+        ui.kpi("Dernier bloc", f"#{int(latest['block'])}" if pd.notna(latest["block"]) else "—",
+               data.short_hash(latest["tx"]), "▦", theme.TEAL),
     ])
+    projects = state.names(state.load("projects"))
+    per = df.assign(Chantier=df["project"].map(projects).fillna("Projet"))
+    fig = go.Figure()
+    for status, name, color in (("SETTLEMENT_CONFIRMED", "✓ Confirmé", theme.TEAL),
+                                ("SETTLEMENT_PENDING", "! En attente", theme.GOLD)):
+        part = per[per["settlement_status"] == status].groupby("Chantier")["amount"].sum()
+        if not part.empty:
+            fig.add_bar(y=part.index, x=part.values, name=name, orientation="h", marker_color=color,
+                        hovertemplate="%{y}<br>" + name + ": %{x:,.3f} TND<extra></extra>")
+    fig.update_layout(barmode="stack")
+    charts.fmt_axis_tnd(fig)
+    charts.show(fig, max(200, 60 * per["Chantier"].nunique() + 80), key="chain_per")
 
-    left, right = st.columns([1.7, 1], gap="large")
-    with left:
-        ui.section("Ledger", "newest first · hashes are the public proof")
-        for s in sets.sort_values("created_at", ascending=False).itertuples():
-            r = s.receipt or {}
-            ui.html(f"""<div class="bt-card"><div class="bt-row"><div style="min-width:0">
-<div class="t">{ui.e(projects.get(s.project, 'Project'))}</div>
-<div class="m">{data.tnd(s.approved_amount_tnd)} · {data.time_ago(s.created_at)}</div></div>{ui.status_pill(s.status)}</div>
-<div style="display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin-top:10px;font-size:12.5px;color:{theme.INK_3}">
-<span>Transaction</span><span class="bt-mono">{ui.e(data.short_hash(r.get('transaction_hash')))}</span>
-<span>Block</span><span class="bt-mono">#{ui.e(r.get('block_number', '-'))} · {ui.e(r.get('event_name', '-'))}</span>
-<span>Confirmation</span><span>{ui.status_pill(r.get('confirmation_status', 'PENDING')) if r else '-'}</span>
-<span>Commitment</span><span class="bt-mono">{ui.e(data.short_hash(s.commitment_hash))}</span>
-<span>Contract</span><span class="bt-mono">{ui.e(data.short_hash(s.contract_address, 5))}</span></div></div>""")
-    with right:
-        ui.section("Money per worksite", "on-chain settlements, by status")
-        per = sets.assign(Worksite=sets["project"].map(projects).fillna("Project").map(
-        lambda t: t if len(t) <= 24 else t[:23].rstrip() + "…"))
-        order = per.groupby("Worksite")["approved_amount_tnd"].sum().sort_values().index.tolist()
-        fig = go.Figure()
-        for status, name, color in (("SETTLEMENT_CONFIRMED", "✓ Confirmed", theme.AQUA),
-                                    ("SETTLEMENT_PENDING", "! Waiting for the chain", theme.VIOLET)):
-            part = per[per["status"] == status].groupby("Worksite")["approved_amount_tnd"].sum()
-            if part.empty:
-                continue
-            fig.add_bar(y=order, x=[part.get(w, 0) for w in order], name=name, orientation="h",
-                        marker=dict(color=color, line=dict(color=theme.SURFACE, width=2)),
-                        hovertemplate="%{y}<br>" + name + ": %{x:,.0f} TND<extra></extra>")
-        fig.update_layout(barmode="stack", bargap=0.4, legend=dict(traceorder="normal"),
-                          xaxis=dict(tickformat="~s", ticksuffix=" TND"))
-        charts.show(fig, max(220, 70 * len(order) + 80))
-        ui.note("🔍 <b>Statuses come straight from the backend.</b> The dashboard never marks a payment as done "
-                "on its own; only a confirmed on-chain receipt does.")
 
-        ui.section("Verify a receipt", "ask the smart contract itself, not the database")
-        labels = {s.id: f"{projects.get(s.project, 'Project')} · {data.tnd(s.approved_amount_tnd)} · "
-                        f"{data.short_hash((s.receipt or {}).get('transaction_hash'))}"
-                  for s in sets.sort_values("created_at", ascending=False).itertuples()}
-        sid = st.selectbox("Settlement", list(labels), format_func=labels.get, key="verify_sid")
-        if st.button("🔍 Verify on-chain", key="verify_go", use_container_width=True):
-            with st.spinner("Reading the contract and the transaction receipt…"):
-                ok, body = state.act("GET", f"/api/v1/chain/settlements/{sid}/verify/")
-            if not ok:
-                st.warning(f"Could not verify right now. {body}")
-            elif body.get("consistent"):
-                st.success(f"✓ Genuine: the contract holds this settlement ({data.tnd(body['onchain_amount_tnd'])}), "
-                           "the transaction is confirmed and the commitment matches the accepted evidence.")
-            else:
-                problems = []
-                if not body.get("found_on_chain"):
-                    problems.append("the contract has no settlement with this commitment")
-                if body.get("transaction") != "CONFIRMED":
-                    problems.append(f"transaction: {body.get('transaction') or 'no receipt'}")
-                if not body.get("commitment_matches_evidence"):
-                    problems.append("the commitment does not match the recorded evidence")
-                st.error("✕ Not verified: " + "; ".join(problems or ["amounts differ"]) + ".")
+def _table(df):
+    if df.empty:
+        ui.empty("⛓", "Aucun reçu", "")
+        return
+    q = st.text_input("Rechercher par hash de transaction, engagement ou fil d'exécution", key="chain_q").strip().lower()
+    view = df
+    if q:
+        view = df[df["tx"].str.lower().str.contains(q) | df["commitment"].str.lower().str.contains(q)
+                  | df["thread_id"].astype(str).str.lower().str.contains(q)]
+    st.dataframe(view[["timestamp", "thread_id", "network", "block", "tx", "commitment", "verification"]],
+                 hide_index=True, width="stretch", column_config={
+                     "timestamp": st.column_config.DatetimeColumn("Horodatage", format="DD/MM/YYYY HH:mm"),
+                     "thread_id": "Fil IA", "network": "Réseau", "block": "Bloc", "tx": "Hash de transaction",
+                     "commitment": "Hash d'engagement", "verification": "Vérification"})
+
+
+def _verify(df):
+    st.caption("Saisissez le hash d'une transaction de règlement. Le serveur relit le contrat et le reçu de transaction.")
+    tx = st.text_input("Hash de transaction (0x…)", key="chain_tx").strip()
+    if not st.button("Vérifier", type="primary", key="chain_verify") or not tx:
+        return
+    match = df[df["tx"].str.lower() == tx.lower()] if not df.empty else df
+    if match.empty:
+        st.error("Aucun règlement de votre périmètre ne correspond à cette transaction : elle n'est pas un "
+                 "règlement de la plateforme (ou appartient à une autre commune).")
+        return
+    row = match.iloc[0]
+    with st.spinner("Lecture du contrat et du reçu…"):
+        ok, body = state.get(f"/api/v1/chain/settlements/{row['settlement_id']}/verify/")
+    if not ok:
+        st.warning(f"Vérification impossible pour le moment : {body}")
+        return
+    submitted = bool(row["tx"])
+    mined = body.get("transaction") == "CONFIRMED" or pd.notna(row["block"])
+    receipt_ok = body.get("transaction") == "CONFIRMED"
+    commit_ok = bool(body.get("found_on_chain")) and bool(body.get("commitment_matches_evidence"))
+    ui.stepper([
+        ("Transaction soumise", "hash connu", theme.GOOD if submitted else theme.NEUTRAL, "✓" if submitted else "1"),
+        ("Transaction minée", f"bloc #{int(row['block'])}" if pd.notna(row["block"]) else "pas de bloc",
+         theme.GOOD if mined else theme.CRITICAL, "✓" if mined else "✕"),
+        ("Reçu vérifié", str(body.get("transaction") or "aucun reçu"), theme.GOOD if receipt_ok else theme.CRITICAL,
+         "✓" if receipt_ok else "✕"),
+        ("Engagement vérifié", "contrat ↔ preuves", theme.GOOD if commit_ok else theme.CRITICAL, "✓" if commit_ok else "✕"),
+    ])
+    if body.get("consistent"):
+        st.success(f"✓ Authentique : le contrat contient ce règlement ({ui.money(body['onchain_amount_tnd'])}), la "
+                   "transaction est confirmée et l'engagement correspond aux preuves acceptées.")
+    else:
+        st.error("✕ Non vérifié : au moins une des vérifications ci-dessus a échoué.")
+    st.markdown(f"- **Statut de transaction** : {row['tx_status'] if pd.notna(row['tx_status']) else '—'} · "
+                f"**événement** : {row['event'] or '—'}\n- **Engagement** : `{row['commitment'] or '—'}`\n"
+                f"- **Contrat** : `{row['contract'] or '—'}` · **réseau** {row['network']} (chain id {row['chain_id']})")
+    if row["event_payload"]:
+        with st.expander("Entrées publiques de l'événement"):
+            st.json(row["event_payload"])
+    st.caption("Ce que cette vérification prouve : le contrat a enregistré ce règlement avec cet engagement et ce "
+               "montant, dans une transaction réussie. Elle ne prouve pas à elle seule la qualité des travaux : "
+               "c'est le rôle des inspections et de la revue humaine.")
+
+
+def _privacy():
+    st.markdown("""
+#### Ce qui est publié sur la blockchain
+- Le **règlement** d'une tranche : identifiant, montant approuvé, **engagement** (hash) des preuves acceptées.
+- Les **attestations de résidence** sous forme d'**engagement** uniquement, et un **nullifier** par
+  (citoyen, proposition, tour) qui empêche de soutenir deux fois.
+
+#### Ce qui reste hors chaîne
+- L'identité des citoyens (nom, e-mail, numéro d'identité) : jamais publiée.
+- Les **coordonnées GPS** brutes des inspections et les photos : stockées dans la base, accessibles aux auditeurs
+  seulement ; la chaîne ne reçoit qu'un hash.
+- Les motifs des décisions et le journal d'audit.
+
+#### Pourquoi
+Un engagement (hash salé) permet à quiconque de vérifier qu'une donnée n'a pas changé, sans la révéler.
+Le nullifier permet de détecter un double vote sans savoir qui a voté.
+
+#### Limites de l'implémentation actuelle
+- Les engagements sont des **hashes salés**, pas des preuves à divulgation nulle de connaissance formelles
+  (pas de circuit zk-SNARK) : ils garantissent l'intégrité et l'anti-double-vote, pas l'anonymat cryptographique
+  complet face à l'opérateur du serveur.
+- Pas d'arbre de Merkle on-chain pour les résidents dans cette version : chaque attestation est un engagement individuel.
+- Le réseau de démonstration est un nœud **Anvil local** (chain id 31337), pas un réseau public.
+""")

@@ -295,6 +295,7 @@ class InspectionReviewSerializer(serializers.Serializer):
 
 class WorkProjectSerializer(serializers.ModelSerializer):
     milestones = MilestoneSerializer(many=True, read_only=True)
+    category = serializers.CharField(source="proposal.category", read_only=True)
 
     class Meta:
         model = WorkProject
@@ -314,6 +315,7 @@ class WorkProjectSerializer(serializers.ModelSerializer):
             "status",
             "start_date",
             "target_end_date",
+            "category",
             "milestones",
             "created_at",
             "updated_at",

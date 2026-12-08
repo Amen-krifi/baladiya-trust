@@ -32,6 +32,12 @@ class SovereignTokenObtainPairSerializer(TokenObtainPairSerializer):
         return token
 
     def validate(self, attrs):
+        # "Username or email": an address that belongs to exactly one account signs in as that account.
+        login = str(attrs.get(self.username_field, "")).strip()
+        if "@" in login:
+            matches = list(User.objects.filter(email__iexact=login).values_list("username", flat=True)[:2])
+            if len(matches) == 1:
+                attrs[self.username_field] = matches[0]
         data = super().validate(attrs)
         data["user"] = {
             "id": str(self.user.id),
@@ -91,6 +97,14 @@ class RegisterSerializer(serializers.ModelSerializer):
                 "Self-registration is restricted to COOP_MEMBER. Elevated roles must be "
                 "provisioned by a NATIONAL_ADMIN."
             )
+        return value
+
+    def validate_email(self, value):
+        value = (value or "").strip()
+        if not value:
+            raise serializers.ValidationError("An email address is required.")
+        if User.objects.filter(email__iexact=value).exists():
+            raise serializers.ValidationError("An account already uses this email address.")
         return value
 
     def validate_municipality_id(self, value):

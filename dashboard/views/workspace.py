@@ -144,7 +144,7 @@ def _support(props, rounds, contribs):
     titles = dict(zip(props["id"], props["title"])) if not props.empty else {}
     table = contribs.assign(Proposal=contribs["proposal"].map(titles).fillna("Proposal"))
     st.dataframe(table[["Proposal", "amount_tnd", "eligibility_status", "created_at"]], hide_index=True,
-                 use_container_width=True, column_config={
+                 width="stretch", column_config={
                      "amount_tnd": st.column_config.NumberColumn("Amount", format="%.3f TND"),
                      "eligibility_status": st.column_config.TextColumn("Eligibility"),
                      "created_at": st.column_config.DatetimeColumn("When", format="DD MMM YYYY HH:mm")})

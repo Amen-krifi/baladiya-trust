@@ -67,6 +67,7 @@ INSTALLED_APPS = [
     "apps.graphql",
     "apps.realtime",
     "apps.chain",  # Person C: blockchain integration (no models)
+    "apps.notifications",
 ]
 
 MIDDLEWARE = [
@@ -213,7 +214,17 @@ REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 25,
     "EXCEPTION_HANDLER": "apps.api.exceptions.custom_exception_handler",
+    "DEFAULT_THROTTLE_RATES": {
+        "login": os.environ.get("LOGIN_THROTTLE_RATE", "30/min"),
+        "password_reset": os.environ.get("PASSWORD_RESET_THROTTLE_RATE", "5/min"),
+    },
 }
+
+# Email (password reset links). Development default: printed to the server console.
+EMAIL_BACKEND = os.environ.get("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "no-reply@baladiya-trust.local")
+PASSWORD_RESET_TIMEOUT = int(os.environ.get("PASSWORD_RESET_TIMEOUT", "3600"))
+DASHBOARD_URL = os.environ.get("DASHBOARD_URL", "http://localhost:8501")
 
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(

@@ -1,8 +1,12 @@
-"""Baladiya-Trust command center (Person D).  Run from the repository root:
+"""Baladiya-Trust role-based municipal governance dashboard.  Run from the repository root:
 
     streamlit run dashboard/app.py
 
-Environment: BACKEND_API_URL (default http://localhost:8000).
+Environment: BACKEND_API_URL (default http://localhost:8000), DASHBOARD_DEMO_MODE=1 to list the demo
+accounts on the sign-in page (passwords are never shown: they stay in DEMO_USER_PASSWORD).
+
+Streamlit session state is NOT a security boundary: every page reads and writes through the Django API,
+which checks the JWT, the role and the municipality scope on each request.
 """
 
 import os
@@ -15,189 +19,311 @@ if ROOT not in sys.path:
 import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
-st.set_page_config(page_title="Baladiya-Trust · Command Center", page_icon="🏛️", layout="wide",
-                   initial_sidebar_state="expanded")
+st.set_page_config(page_title="Baladiya-Trust", page_icon="🏛️", layout="wide", initial_sidebar_state="expanded")
 
-from dashboard import data, live, state  # noqa: E402
-from dashboard.api import ApiError, AuthFailed, BackendDown, RegistrationFailed  # noqa: E402
+from dashboard import data, i18n, live, nav, state  # noqa: E402
+from dashboard.api import ApiError, AuthFailed, BackendDown, RateLimited, RegistrationFailed  # noqa: E402
+from dashboard.i18n import t  # noqa: E402
 from dashboard.ui import components as ui  # noqa: E402
 from dashboard.ui import theme  # noqa: E402
 from dashboard.views import (  # noqa: E402
-    agent, anomalies, blockchain, budgeting, geo_monitoring, overview, proposals, public, review, workspace, works,
+    account, ai_center, blockchain, budgeting, citizen, command, geo_monitoring, proposals, public, qf_admin, reports,
+    service, sites, telemetry, users,
 )
 
-ROLE_LABELS = {
-    "NATIONAL_ADMIN": "National admin",
-    "REGIONAL_AUDITOR": "Regional auditor",
-    "COOP_MEMBER": "Citizen",
-    "AGENT_SERVICE": "Service account",
-}
+DEMO_ACCOUNTS = [a.strip() for a in os.environ.get("DASHBOARD_DEMO_ACCOUNTS",
+                                                   "demo-admin,demo-auditor,demo-citizen").split(",") if a.strip()]
+DIALECTS = {"ar-TN": "Darja (ar-TN)", "fr-TN": "Français (fr-TN)", "ar": "العربية", "en": "English"}
 
-theme.inject_css()
+theme.inject_css(rtl=i18n.is_rtl())
 
 
-def login_screen():
-    ui.html("""<div class="bt-login-hero"><div class="logo">B</div>
-<h1>Baladiya-Trust</h1>
-<p>Participatory budgets, public works and field inspections, in one transparent command center.</p>
-<div class="bt-features"><div><b>QF</b>citizen-weighted budgets</div><div><b>GPS</b>verified field reports</div>
-<div><b>⛓</b>on-chain settlements</div></div></div>""")
-    _, mid, _ = st.columns([1, 1.1, 1])
+# ------------------------------------------------------------------ landing & authentication
+def landing():
+    top_l, top_r = st.columns([4, 1])
+    with top_r:
+        i18n.selector(key="landing_lang")
+    ui.html(f"""<div class="bt-login-hero"><div class="logo">B</div><h1>{ui.e(t('brand'))}</h1>
+<div class="tag">{ui.e(t('tagline'))}</div><p>{ui.e(t('intro'))}</p>
+<div class="bt-features"><div><b>{ui.e(t('feat_qf'))}</b>{ui.e(t('feat_qf_d'))}</div>
+<div><b>{ui.e(t('feat_gps'))}</b>{ui.e(t('feat_gps_d'))}</div><div><b>{ui.e(t('feat_chain'))}</b>{ui.e(t('feat_chain_d'))}</div></div></div>""")
+    params = st.query_params
+    _, mid, _ = st.columns([1, 1.25, 1])
     with mid:
+        state.show_flash()
         online = state.backend_ready()
-        ui.html(f'<div style="text-align:center;margin:-4px 0 12px">{ui.pill("Backend online" if online else "Backend offline", "good" if online else "critical", "●")}</div>')
-        tab_in, tab_up = st.tabs(["Sign in", "Create account"])
+        ui.html(f'<div style="text-align:center;margin:4px 0 10px">'
+                f'{ui.pill(t("backend_online") if online else t("backend_offline"), "good" if online else "critical", "●")}</div>')
+        if params.get("reset_uid") and params.get("reset_token"):
+            _reset_confirm(params["reset_uid"], params["reset_token"])
+            return
+        tab_in, tab_up, tab_pw = st.tabs([t("sign_in"), t("create_account"), t("forgot_password")])
         with tab_in:
-            _sign_in_form()
+            _sign_in_form(online)
         with tab_up:
             _sign_up_form(online)
+        with tab_pw:
+            _forgot_form(online)
     st.write("")
     if online:
         public.render()
-    else:
-        st.info("Public projects will be listed here when the backend is back online.")
 
 
-def _finish_sign_in():
-    """Common checks after a successful login (also used right after sign-up)."""
-    if state.role() == "AGENT_SERVICE":
-        state.sign_out()
-        st.error("Service accounts are for machines, not for the dashboard.")
-        return
-    st.rerun()
-
-
-def _sign_in_form():
+def _sign_in_form(online):
+    demo = os.environ.get("DASHBOARD_DEMO_MODE", "").lower() in ("1", "true", "yes")
+    if demo:
+        with st.expander("Mode démonstration : comptes de test", expanded=False):
+            st.caption("Ces comptes existent dans la base de démonstration (seed). Leur mot de passe est "
+                       "`DEMO_USER_PASSWORD` dans votre `.env` ; il n'est jamais affiché ici. La connexion passe par "
+                       "l'authentification réelle du serveur.")
+            cols = st.columns(len(DEMO_ACCOUNTS))
+            for i, name in enumerate(DEMO_ACCOUNTS):
+                if cols[i].button(name, key=f"demo_{name}", width="stretch"):
+                    st.session_state["li_user"] = name
     with st.form("login"):
-        username = st.text_input("Username", placeholder="e.g. demo-auditor")
-        password = st.text_input("Password", type="password")
-        go = st.form_submit_button("Sign in", type="primary", use_container_width=True)
-    st.caption("Local demo accounts are listed at the top of `dashboard/demo_seed.py`; their password is "
-               "`DEMO_USER_PASSWORD` in your `.env`. Accounts you create in the next tab sign in here too.")
-    if go:
-        try:
-            state.sign_in(username.strip(), password)
-        except (AuthFailed, BackendDown) as exc:
-            st.error(str(exc))
-            return
-        _finish_sign_in()
+        username = st.text_input(t("username_or_email"), key="li_user")
+        password = st.text_input(t("password"), type="password", key="li_pw")
+        go = st.form_submit_button(t("sign_in"), type="primary", width="stretch", disabled=not online)
+    st.caption("La session dure le temps de cet onglet : aucun jeton n'est enregistré dans le navigateur.")
+    if not go:
+        return
+    if not username.strip():
+        st.error(t("err_empty_user"))
+        return
+    if not password:
+        st.error(t("err_empty_pw"))
+        return
+    try:
+        state.sign_in(username.strip(), password)
+    except (AuthFailed, RateLimited) as exc:
+        st.error(str(exc))
+        return
+    except BackendDown:
+        st.error(t("err_backend"))
+        return
+    st.session_state.pop("li_pw", None)
+    st.rerun()
 
 
 def _sign_up_form(online):
     if not online:
-        st.info("The backend is offline, so new accounts cannot be created right now.")
+        st.info(t("err_backend"))
         return
     try:
         munis = state.public_municipalities()
-    except ApiError as exc:
-        st.error(f"Could not load the municipality list: {exc}")
+    except ApiError:
+        st.error(t("err_backend"))
         return
     if not munis:
-        st.info("No active municipality is open for registration yet.")
+        st.info("Aucune commune n'est ouverte à l'inscription pour le moment.")
         return
-    options = {m["id"]: f'{m["name"]} ({m["governorate"]})' for m in munis}
+    govs = sorted({m["governorate"] for m in munis})
+    gov = st.selectbox(t("governorate"), govs, key="su_gov")
+    options = {m["id"]: m["name"] for m in munis if m["governorate"] == gov}
     with st.form("signup", clear_on_submit=False):
-        username = st.text_input("Username", key="su_username")
-        email = st.text_input("Email", key="su_email")
         c1, c2 = st.columns(2)
-        first_name = c1.text_input("First name", key="su_first")
-        last_name = c2.text_input("Last name", key="su_last")
-        municipality = st.selectbox("Municipality", list(options), format_func=options.get, key="su_muni")
-        password = st.text_input("Password", type="password", key="su_pw",
-                                 help="At least 8 characters, not too common, not all digits.")
-        confirm = st.text_input("Confirm password", type="password", key="su_pw2")
-        go = st.form_submit_button("Create account", type="primary", use_container_width=True)
-    st.caption("New accounts are citizen (cooperative member) accounts tied to one municipality. "
-               "Auditor and admin accounts are created by a national admin.")
+        first_name = c1.text_input(t("first_name"), key="su_first")
+        last_name = c2.text_input(t("last_name"), key="su_last")
+        username = c1.text_input(t("username"), key="su_username")
+        email = c2.text_input(t("email"), key="su_email")
+        municipality = st.selectbox(t("municipality"), list(options), format_func=options.get, key="su_muni")
+        dialect = st.selectbox(t("preferred_language"), list(DIALECTS), format_func=DIALECTS.get, key="su_dialect")
+        coop = st.text_input(t("coop_member_q"), key="su_coop", placeholder="ex. GDA Sbeitla",
+                             help="Information facultative ; elle n'est pas enregistrée par le serveur dans cette version.")
+        c3, c4 = st.columns(2)
+        password = c3.text_input(t("password"), type="password", key="su_pw",
+                                 help="8 caractères minimum, pas trop courant, pas uniquement des chiffres.")
+        confirm = c4.text_input(t("confirm_password"), type="password", key="su_pw2")
+        terms = st.checkbox(t("accept_terms"), key="su_terms")
+        go = st.form_submit_button(t("create_account"), type="primary", width="stretch")
+    st.caption(t("public_signup_note"))
     if not go:
         return
     username = username.strip()
     if not username or not email.strip() or not password:
-        st.error("Username, email and password are required.")
+        st.error("Nom d'utilisateur, e-mail et mot de passe sont obligatoires.")
+        return
+    if "@" not in email or "." not in email.split("@")[-1]:
+        st.error("Adresse e-mail invalide.")
         return
     if password != confirm:
-        st.error("The two passwords do not match.")
+        st.error(t("err_pw_match"))
+        return
+    if not terms:
+        st.error(t("err_terms"))
         return
     try:
-        state.sign_up(username, email.strip(), password, municipality, first_name.strip(), last_name.strip())
+        state.api().register(username, email.strip(), password, municipality, first_name.strip(), last_name.strip(),
+                             preferred_dialect=dialect)
+        state.sign_in(username, password)
     except RegistrationFailed as exc:
         for field, msgs in exc.errors.items():
             label = field.replace("_", " ").replace("municipality id", "municipality").capitalize()
-            st.error(f"{label}: {' '.join(msgs)}")
+            st.error(f"{label} : {' '.join(msgs)}")
         return
-    except (AuthFailed, BackendDown) as exc:
+    except (AuthFailed, BackendDown, RateLimited) as exc:
         st.error(str(exc))
         return
+    for k in ("su_pw", "su_pw2"):
+        st.session_state.pop(k, None)
     st.session_state["just_registered"] = True
-    _finish_sign_in()
+    st.rerun()
 
 
-def sidebar():
+def _forgot_form(online):
+    with st.form("forgot", clear_on_submit=True):
+        email = st.text_input(t("email"))
+        go = st.form_submit_button(t("send_reset"), width="stretch", disabled=not online)
+    if go:
+        if "@" not in email:
+            st.error("Adresse e-mail invalide.")
+            return
+        try:
+            st.success(state.api().password_reset(email.strip()))
+        except ApiError as exc:
+            st.error(str(exc))
+
+
+def _reset_confirm(uid, token):
+    ui.section(t("new_password"), "lien de réinitialisation")
+    with st.form("reset_confirm", clear_on_submit=True):
+        p1 = st.text_input(t("new_password"), type="password")
+        p2 = st.text_input(t("confirm_password"), type="password")
+        go = st.form_submit_button(t("set_password"), type="primary", width="stretch")
+    if go:
+        if p1 != p2:
+            st.error(t("err_pw_match"))
+            return
+        try:
+            msg = state.api().password_reset_confirm(uid, token, p1)
+        except ApiError as exc:
+            st.error(str(exc))
+            return
+        st.query_params.clear()  # the token must not stay in the address bar
+        state.flash("success", msg)
+        st.rerun()
+
+
+# ------------------------------------------------------------------ navigation by role
+def pages_for(role):
+    P = st.Page
+    reg = {}
+
+    def page(key, fn, title, icon, **kw):
+        reg[key] = P(fn, title=title, icon=icon, url_path=key, **kw)
+        return reg[key]
+
+    if role == "AGENT_SERVICE":
+        groups = {t("nav_monitoring"): [page("service", service.render, t("p_service"), "🛠️", default=True)]}
+        return groups, reg
+    account_pages = [page("notifications", account.render_notifications, t("notifications"), "✉️"),
+                     page("profile", account.render_profile, t("profile"), "👤")]
+    if role == "COOP_MEMBER":
+        groups = {
+            t("nav_home"): [page("portal", citizen.render_portal, t("p_portal"), "🏠", default=True)],
+            t("nav_participation"): [
+                page("discover", citizen.render_discover, t("p_discover"), "🏗️"),
+                page("my_proposals", citizen.render_proposals, t("p_proposals_mine"), "✍️"),
+                page("funding", citizen.render_funding, t("p_funding"), "⚖️"),
+                page("history", citizen.render_history, t("p_history"), "🗂️"),
+                page("assistant", ai_center.render_assistant, t("p_assistant"), "💬"),
+            ],
+            t("nav_trust"): [page("chain", blockchain.render, t("p_chain"), "⛓️")],
+            t("nav_account"): account_pages,
+        }
+        return groups, reg
+    national = role == "NATIONAL_ADMIN"
+    home = (page("national", command.render_national, t("p_national"), "🇹🇳", default=True) if national
+            else page("regional", command.render_regional, t("p_regional"), "🛰️", default=True))
+    groups = {
+        t("nav_home"): [home],
+        t("nav_monitoring"): [
+            page("sites", sites.render, t("p_sites"), "🏗️"),
+            page("telemetry", telemetry.render, t("p_telemetry"), "📡"),
+            page("geo", geo_monitoring.render, t("p_geo"), "🗺️"),
+            page("proposals", proposals.render, t("p_proposals"), "💬"),
+            page("budget", budgeting.render, t("p_budget"), "💰"),
+        ],
+        t("nav_decisions"): [
+            page("approvals", ai_center.render_approvals, t("p_approvals"), "🧑‍⚖️"),
+            page("qf", qf_admin.render, t("p_qf"), "⚖️"),
+            page("ai", ai_center.render_center, t("p_ai"), "🤖"),
+        ],
+        t("nav_trust"): [page("chain", blockchain.render, t("p_chain"), "⛓️"),
+                         page("reports", reports.render, t("p_reports"), "📄")],
+        t("nav_account"): account_pages,
+    }
+    if national:
+        groups[t("nav_admin")] = [page("users", users.render, t("p_users"), "👥")]
+    return groups, reg
+
+
+def sidebar(groups):
     with st.sidebar:
-        ui.html("""<div class="bt-brand"><div class="logo">B</div><div><div class="n">Baladiya-Trust</div>
-<div class="s">Municipal command center</div></div></div>""")
-        u = state.user()
-        r = state.role()
-        kind = {"NATIONAL_ADMIN": "violet", "REGIONAL_AUDITOR": "aqua"}.get(r, "info")
-        ui.html(f'<div class="bt-user"><div class="bt-row"><div class="n">{ui.e(u.get("username", ""))}</div>'
-                f'{ui.pill(ROLE_LABELS.get(r, r), kind)}</div></div>')
-
+        ui.html(f'<div class="bt-brand"><div class="logo">B</div><div><div class="n">{ui.e(t("brand"))}</div>'
+                f'<div class="s">{ui.e(t("tagline").split(".")[0])}</div></div></div>')
+        u, r = state.user(), state.role()
+        munis = state.load("municipalities") if r != "AGENT_SERVICE" else pd.DataFrame()
+        mname = munis["name"].iloc[0] if len(munis) == 1 else ""
+        full = f"{u.get('first_name', '')} {u.get('last_name', '')}".strip() or u.get("username", "")
+        kind = {"NATIONAL_ADMIN": "gold", "REGIONAL_AUDITOR": "aqua", "AGENT_SERVICE": "neutral"}.get(r, "navy")
+        ui.html(f'<div class="bt-user"><div class="bt-row"><div class="n">{ui.e(full)}</div>{ui.pill(t("role_" + r), kind)}</div>'
+                f'<div class="m">@{ui.e(u.get("username", ""))}<br>{ui.e(t("governorate"))} : {ui.e(u.get("governorate", "—"))}'
+                + (f'<br>{ui.e(t("municipality"))} : {ui.e(mname)}' if mname and r != "NATIONAL_ADMIN" else "") + "</div></div>")
         if r == "NATIONAL_ADMIN":
-            st.session_state.setdefault("scope", "")
-            saved = st.session_state["scope"]
-            st.session_state["scope"] = ""  # list every municipality for the selector
-            munis = state.load("municipalities")
+            saved = st.session_state.get("scope", "")
+            st.session_state["scope"] = ""
+            allm = state.load("municipalities")
             st.session_state["scope"] = saved
-        else:
-            munis = state.load("municipalities")
-        if r == "NATIONAL_ADMIN" and not munis.empty:
-            options = [""] + list(munis["id"])
-            labels = {"": "🌍  All municipalities", **{m.id: f"📍  {m.name}" for m in munis.itertuples()}}
-            st.selectbox("Scope", options, format_func=labels.get, key="scope")
-        elif not munis.empty:
-            ui.html(f'<div class="bt-note">📍 <b>{ui.e(munis["name"].iloc[0])}</b> · your municipality</div>')
-
-        st.write("")
+            if not allm.empty:
+                labels = {"": t("all_municipalities"), **dict(zip(allm["id"], allm["name"] + " · " + allm["governorate"]))}
+                st.selectbox(t("scope"), list(labels), format_func=labels.get, key="scope")
+        for group, pages in groups.items():
+            st.caption(group.upper())
+            for p in pages:
+                st.page_link(p, label=p.title, icon=p.icon)
+        st.divider()
+        if r != "AGENT_SERVICE":
+            unread = state.unread_count()
+            c1, c2 = st.columns(2)
+            if c1.button(f"✉ {unread}", help=f"{t('notifications')} ({unread} {t('unread')})", width="stretch"):
+                nav.go("notifications")
+            if c2.button(f"👤 {t('profile')}", width="stretch"):
+                nav.go("profile")
+        i18n.selector(key="sidebar_lang")
         c1, c2 = st.columns(2)
-        if c1.button("⟳ Refresh", use_container_width=True):
-            st.cache_data.clear()
+        if c1.button(f"⟳ {t('refresh')}", width="stretch"):
+            state.refresh_data()
             st.rerun()
-        if c2.button("Sign out", use_container_width=True):
+        if c2.button(t("sign_out"), width="stretch"):
             state.sign_out()
             st.rerun()
-
-        st.write("")
-        st.toggle("Update pages on new events", value=True, key="live_autorefresh",
-                  help="When something happens in the field, the numbers on this page refresh by themselves.")
-        live_panel()
-
-
-LIVE_STATES = {  # feed status -> (dot class, words)
-    live.LIVE: ("", "Live"),
-    live.CONNECTING: ("wait", "Connecting…"),
-    live.RETRYING: ("wait", "Reconnecting…"),
-    live.DENIED: ("wait", "Renewing sign-in…"),
-    live.STOPPED: ("off", "Paused"),
-}
+        if r in ("REGIONAL_AUDITOR", "NATIONAL_ADMIN"):
+            st.toggle(t("live_updates"), value=True, key="live_autorefresh",
+                      help="Quand un événement arrive du terrain, la page se met à jour.")
+            live_panel()
 
 
-@st.fragment(run_every=3)
+LIVE_STATES = {live.LIVE: ("", "En direct"), live.CONNECTING: ("wait", "Connexion…"),
+               live.RETRYING: ("wait", "Reconnexion…"), live.DENIED: ("wait", "Renouvellement…"),
+               live.STOPPED: ("off", "En pause")}
+
+
+@st.fragment(run_every=5)
 def live_panel():
-    """Sidebar ticker: polls the background WebSocket listener every 3 s."""
+    """Sidebar ticker: polls the background WebSocket listener every 5 s."""
     feed = state.live_feed()
     if feed is None:
         return
     status = feed.status()
     if status == live.DENIED:
-        state.renew_token()  # the access token expired: get a new one, the listener reconnects
+        state.renew_token()
         feed.set_token(state.auth()["access"])
-
     titles = state.names(state.load("projects"))
     new = feed.poll(st.session_state.get("live_seen", 0))
     if new:
         st.session_state["live_seen"] = new[-1][0]
-        recent = st.session_state.get("live_recent", []) + [e for _, e in new]
-        st.session_state["live_recent"] = recent[-5:]
+        st.session_state["live_recent"] = (st.session_state.get("live_recent", []) + [e for _, e in new])[-5:]
         toasts = [live.describe(e, titles) for _, e in new[-3:]]
         if st.session_state.get("live_autorefresh", True):
             st.session_state["live_toasts"] = toasts
@@ -206,55 +332,35 @@ def live_panel():
             st.rerun(scope="app")
         for icon, _, title, _ in toasts:
             st.toast(title, icon=icon if icon != "•" else "🔔")
-
     dot, words = LIVE_STATES.get(status, ("off", status))
-    count = len(feed.municipality_ids)
-    rows = ""
-    # Highlight the events that just arrived (after an auto-refresh they were counted before the rerun).
     fresh = len(new) if new else st.session_state.pop("live_fresh", 0)
+    rows = ""
     for i, event in enumerate(reversed(st.session_state.get("live_recent", []))):
         icon, kind, title, detail = live.describe(event, titles)
         when = data.time_ago(pd.Timestamp(event.get("_received_at", 0), unit="s", tz="UTC"))
         item = ui.feed_item(icon, theme.kind_color(kind), title, f"{detail} · {when}" if detail else when)
         rows += f'<div class="bt-new">{item}</div>' if i < fresh else item
     if not rows:
-        rows = '<div class="quiet">Waiting for activity… new field reports, proposals and flags appear here.</div>'
+        rows = '<div class="quiet">En attente d\'activité du terrain…</div>'
     ui.html(f'<div class="bt-livebox"><div class="hd"><span class="bt-live {dot}"></span>{ui.e(words)}'
-            f'<small>{count} municipalit{"y" if count == 1 else "ies"}</small></div>{rows}</div>')
+            f'<small>{len(feed.municipality_ids)} commune(s)</small></div>{rows}</div>')
 
 
 def show_pending_toasts():
-    """Toasts queued by the live panel just before it refreshed the whole page."""
     for icon, _, title, _ in st.session_state.pop("live_toasts", []):
         st.toast(title, icon=icon if icon != "•" else "🔔")
 
 
 if not state.auth():
-    login_screen()
+    landing()
 else:
-    sidebar()
+    state.ensure_fresh_token()
+    groups, registry = pages_for(state.role())
+    nav.PAGES.clear()
+    nav.PAGES.update(registry)
+    current = st.navigation(groups, position="hidden")
+    sidebar(groups)
     show_pending_toasts()
     if st.session_state.pop("just_registered", False):
-        st.toast(f"Welcome, {state.user().get('username', '')}! Your citizen account is ready.", icon="🎉")
-    pages = {
-        "Command": [st.Page(overview.render, title="Overview", icon="🛰️", url_path="overview", default=True)],
-        "Citizens & money": [
-            st.Page(proposals.render, title="Proposals", icon="💬", url_path="proposals"),
-            st.Page(budgeting.render, title="Budget & QF", icon="⚖️", url_path="budget"),
-        ],
-        "Field": [
-            st.Page(works.render, title="Public works", icon="🏗️", url_path="works"),
-            st.Page(geo_monitoring.render, title="Geo monitoring", icon="🗺️", url_path="geo"),
-        ],
-        "Trust": [st.Page(blockchain.render, title="Blockchain ledger", icon="⛓️", url_path="ledger")],
-    }
-    if state.role() == "COOP_MEMBER":
-        pages["Citizens & money"].insert(0, st.Page(workspace.render, title="My workspace", icon="📝",
-                                                    url_path="workspace"))
-    if state.is_privileged():
-        pages["Command"].append(st.Page(review.render, title="Review desk", icon="🧑‍⚖️", url_path="review"))
-        pages["Trust"] = [
-            st.Page(anomalies.render, title="Anomalies", icon="🚨", url_path="anomalies"),
-            st.Page(agent.render, title="AI agent", icon="🤖", url_path="agent"),
-        ] + pages["Trust"]
-    st.navigation(pages, position="top").run()
+        st.toast(f"{t('welcome')}, {state.user().get('username', '')} !", icon="🎉")
+    current.run()

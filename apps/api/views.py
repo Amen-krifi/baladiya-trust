@@ -258,6 +258,62 @@ class FundingRoundViewSet(viewsets.ModelViewSet):
 
     @action(
         detail=True,
+        methods=["get"],
+        url_path="summary",
+        permission_classes=[permissions.IsAuthenticated],
+    )
+    def summary(self, request, pk=None):
+        """Per-proposal totals of a round for its municipality (citizens included): contributors, eligible
+        contributions, the stored QF result and a live ESTIMATE from Person B's engine (nothing is saved).
+        No participant identity is returned; risk flags and rejected rows are for staff only."""
+        from django.db.models import Count, Sum
+
+        from agent.skills.quadratic_funding_math import QuadraticFundingMathSkill
+        from apps.budgeting.models import QFAllocationResult
+        from apps.works.models import AnomalyEvent
+
+        funding_round = self.get_object()
+        staff = request.user.role in (UserRole.REGIONAL_AUDITOR, UserRole.NATIONAL_ADMIN)
+        contributions = Contribution.objects.filter(funding_round=funding_round)
+        eligible = contributions.filter(eligibility_status="ELIGIBLE")
+        agg = {r["proposal_id"]: r for r in eligible.values("proposal_id").annotate(
+            n=Count("participant_id", distinct=True), total=Sum("amount_tnd"))}
+        stored = {}
+        for r in QFAllocationResult.objects.filter(funding_round=funding_round).order_by("calculated_at"):
+            stored[r.proposal_id] = r  # latest wins
+        rows = [{"participant_id": str(c.participant_id), "proposal_id": str(c.proposal_id),
+                 "amount_tnd": str(c.amount_tnd), "support_weight": str(c.support_weight),
+                 "contribution_type": c.contribution_type, "eligibility_status": c.eligibility_status}
+                for c in contributions.order_by("created_at", "id")]
+        estimate = QuadraticFundingMathSkill().execute(
+            rows, float(funding_round.matching_pool_tnd), rules_config=funding_round.rules_config or {},
+        ) if rows else {"allocations": [], "rejected": []}
+        est = {a["proposal_id"]: a for a in estimate["allocations"]}
+        proposals = Proposal.objects.filter(funding_round=funding_round).exclude(status__in=("REJECTED", "ARCHIVED"))
+        out = []
+        for p in proposals.order_by("created_at"):
+            a, s_ = agg.get(p.id, {}), stored.get(p.id)
+            out.append({
+                "proposal_id": str(p.id), "title": p.title, "category": p.category, "status": p.status,
+                "contributors": a.get("n", 0), "contributions_tnd": str(a.get("total") or 0),
+                "estimated_matching_tnd": (est.get(str(p.id)) or {}).get("allocated_matching_tnd", "0"),
+                "allocated_matching_tnd": str(s_.allocated_matching_tnd) if s_ else None,
+            })
+        body = {"round_id": str(funding_round.id), "status": funding_round.status,
+                "matching_pool_tnd": str(funding_round.matching_pool_tnd), "proposals": out,
+                "contributors": eligible.values("participant_id").distinct().count(),
+                "calculated": bool(stored)}
+        if staff:
+            flags = AnomalyEvent.objects.filter(funding_round=funding_round)
+            body["risk_flags"] = [{"anomaly_type": f.anomaly_type, "severity": f.severity, "score": str(f.score),
+                                   "review_status": f.review_status, "explanation": f.explanation,
+                                   "detected_at": f.detected_at} for f in flags]
+            body["rejected"] = [{k: v for k, v in r.items() if k != "participant_id"}
+                                for r in estimate.get("rejected", [])]
+        return Response(body)
+
+    @action(
+        detail=True,
         methods=["post"],
         url_path="calculate-qf",
         permission_classes=[IsHumanApprover],
@@ -394,6 +450,25 @@ class ProposalViewSet(viewsets.ModelViewSet):
     def perform_update(self, serializer):
         self._check_owner_and_editable_status(self.get_object())
         serializer.save()
+
+    @action(detail=True, methods=["post"], url_path="attachment")
+    def attachment(self, request, pk=None):
+        """POST /api/v1/proposals/{id}/attachment/ (multipart 'file'): the submitter adds one photo/PDF.
+
+        Same validation as inspection evidence (size, extension, MIME, SHA-256, UUID file name); only the
+        stored reference and digest are kept in evidence_refs. At most 3 attachments per proposal."""
+        from apps.works.evidence import validate_and_store_evidence_upload
+
+        proposal = self.get_object()
+        self._check_owner_and_editable_status(proposal)
+        if len(proposal.evidence_refs or []) >= 3:
+            raise exceptions.ValidationError({"file": "A proposal can have at most 3 attachments."})
+        stored = validate_and_store_evidence_upload(request.FILES.get("file"), actor=request.user)
+        ref = {"evidence_ref": stored["evidence_ref"], "evidence_hash": stored["evidence_hash"],
+               "content_type": stored["content_type"], "size_bytes": stored["size_bytes"]}
+        proposal.evidence_refs = list(proposal.evidence_refs or []) + [ref]
+        proposal.save(update_fields=["evidence_refs", "updated_at"])
+        return Response(ref, status=status.HTTP_201_CREATED)
 
     def perform_destroy(self, instance):
         self._check_owner_and_editable_status(instance)

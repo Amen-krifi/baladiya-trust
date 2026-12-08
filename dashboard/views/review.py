@@ -17,8 +17,9 @@ INSPECTION_QUEUE = ["PENDING_REVIEW", "FLAGGED"]
 ANOMALY_QUEUE = ["OPEN", "UNDER_REVIEW"]
 
 
-def render():
-    state.show_flash()
+def render(header=True):
+    if header:
+        state.show_flash()
     props = state.load("proposals")
     inspections = state.load("inspections")
     anomalies = state.load("anomalies")
@@ -33,10 +34,13 @@ def render():
                      ((tranches["approval_status"] == "APPROVED") &
                       (~tranches["payment_status"].isin(["SETTLED"])))] if not tranches.empty else tranches
 
-    ui.hero("Review desk", "The AI suggests.", "People decide.",
-            "Every decision here is recorded with your name in the audit log, and checked again by the backend.",
-            chips=[(f"{len(q_props)} proposals", None), (f"{len(q_insp)} inspections", None),
-                   (f"{len(q_anom)} anomalies", None), (f"{len(q_pay)} payments", None)])
+    if header:
+        ui.hero("Review desk", "The AI suggests.", "People decide.",
+                "Every decision here is recorded with your name in the audit log, and checked again by the backend.",
+                chips=[(f"{len(q_props)} proposals", None), (f"{len(q_insp)} inspections", None),
+                       (f"{len(q_anom)} anomalies", None), (f"{len(q_pay)} payments", None)])
+    else:
+        ui.section("File de revue", "propositions, inspections, anomalies, paiements, financement")
 
     tabs = st.tabs([f"Proposals ({len(q_props)})", f"Inspections ({len(q_insp)})", f"Anomalies ({len(q_anom)})",
                     f"Payments ({len(q_pay)})", "Funding & credentials"])
@@ -85,7 +89,7 @@ def _proposals(queue):
             reason = st.text_input("Reason (recorded in the audit log)", key=f"pr_reason_{p.id}")
             c1, c2 = st.columns(2)
             for col, decision, label in ((c1, "APPROVED", "✓ Approve"), (c2, "REJECTED", "✕ Reject")):
-                if col.button(label, key=f"pr_{decision}_{p.id}", use_container_width=True,
+                if col.button(label, key=f"pr_{decision}_{p.id}", width="stretch",
                               type="primary" if decision == "APPROVED" else "secondary"):
                     if len(reason.strip()) < 3:
                         st.error("Please write a short reason (3+ characters).")
@@ -114,7 +118,7 @@ def _inspections(queue, projects):
             cols = st.columns(3)
             for col, decision, label in zip(cols, ("ACCEPTED", "FLAGGED", "REJECTED"),
                                             ("✓ Accept", "! Flag", "✕ Reject")):
-                if col.button(label, key=f"in_{decision}_{i.id}", use_container_width=True):
+                if col.button(label, key=f"in_{decision}_{i.id}", width="stretch"):
                     ok, body = state.act("POST", f"/api/v1/inspections/{i.id}/review/",
                                          {"review_status": decision, "reason": reason.strip()})
                     _done(ok, body, f"Inspection marked {decision.lower()}.")
@@ -134,7 +138,7 @@ def _anomalies(queue, projects):
             cols = st.columns(4)
             for col, decision, label in zip(cols, ("UNDER_REVIEW", "CONFIRMED_ANOMALY", "FALSE_POSITIVE", "RESOLVED"),
                                             ("Investigating", "Confirm", "False positive", "Resolved")):
-                if col.button(label, key=f"an_{decision}_{a.id}", use_container_width=True,
+                if col.button(label, key=f"an_{decision}_{a.id}", width="stretch",
                               disabled=decision == a.review_status):
                     ok, body = state.act("POST", f"/api/v1/anomalies/{a.id}/review/", {"review_status": decision})
                     _done(ok, body, f"Anomaly marked {ui.status_text(decision).lower()}.")
@@ -157,7 +161,7 @@ def _payments(queue, projects):
                 reason = st.text_input("Reason (recorded in the audit log)", key=f"tr_reason_{t.id}")
                 c1, c2 = st.columns(2)
                 for col, decision, label in ((c1, "APPROVED", "✓ Approve payment"), (c2, "REJECTED", "✕ Reject")):
-                    if col.button(label, key=f"tr_{decision}_{t.id}", use_container_width=True,
+                    if col.button(label, key=f"tr_{decision}_{t.id}", width="stretch",
                                   type="primary" if decision == "APPROVED" else "secondary"):
                         if len(reason.strip()) < 3:
                             st.error("Please write a short reason (3+ characters).")
@@ -198,7 +202,7 @@ def _funding(rounds):
         last = st.session_state.get("qf_last")
         if last and last.get("rejected"):
             st.caption(f"{len(last['rejected'])} contributions were not counted (the engine gives each reason):")
-            st.dataframe(pd.DataFrame(last["rejected"]), hide_index=True, use_container_width=True)
+            st.dataframe(pd.DataFrame(last["rejected"]), hide_index=True, width="stretch")
 
     if state.role() != "NATIONAL_ADMIN":
         return

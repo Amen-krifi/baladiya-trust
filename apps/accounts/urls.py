@@ -2,6 +2,8 @@
 
 from django.urls import path
 
+from apps.accounts.password_views import ChangePasswordView, ResetConfirmView, ResetRequestView
+
 from apps.accounts.views import (
     LogoutView,
     MeProfileView,
@@ -18,4 +20,7 @@ urlpatterns = [
     path("refresh/", SovereignTokenRefreshView.as_view(), name="auth-refresh"),
     path("logout/", LogoutView.as_view(), name="auth-logout"),
     path("me/", MeProfileView.as_view(), name="auth-me"),
+    path("password/change/", ChangePasswordView.as_view(), name="auth-password-change"),
+    path("password/reset/", ResetRequestView.as_view(), name="auth-password-reset"),
+    path("password/reset/confirm/", ResetConfirmView.as_view(), name="auth-password-reset-confirm"),
 ]

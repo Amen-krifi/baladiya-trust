@@ -1,16 +1,17 @@
 [theme]
-base = "dark"
-primaryColor = "#00a888"
-backgroundColor = "#0a0f1e"
-secondaryBackgroundColor = "#131a2b"
-textColor = "#eef1f7"
-borderColor = "#222c44"
-baseRadius = "12px"
+base = "light"
+primaryColor = "#1F7A78"
+backgroundColor = "#F5F7F7"
+secondaryBackgroundColor = "#EEF2F3"
+textColor = "#263238"
+borderColor = "#DDE3E6"
+baseRadius = "10px"
 font = "sans-serif"
-chartCategoricalColors = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"]
+chartCategoricalColors = ["#17324D", "#1F7A78", "#C7A45D", "#5B7DB1", "#B5654A", "#4F8A3B", "#7A5C99", "#8A94A0"]
 
 [theme.sidebar]
-backgroundColor = "#0d1426"
+backgroundColor = "#17324D"
+textColor = "#E8EEF3"
 
 [client]
 toolbarMode = "minimal"

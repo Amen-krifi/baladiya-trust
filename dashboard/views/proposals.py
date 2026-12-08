@@ -106,7 +106,7 @@ def render():
     ).sort_values("created_at", ascending=False)
     st.dataframe(
         table[["title", "Municipality", "Category", "Language", "estimated_cost_tnd", "Status", "created_at"]],
-        hide_index=True, use_container_width=True,
+        hide_index=True, width="stretch",
         column_config={
             "title": st.column_config.TextColumn("Proposal", width="large"),
             "estimated_cost_tnd": st.column_config.NumberColumn("AI cost estimate", format="%.0f TND"),
