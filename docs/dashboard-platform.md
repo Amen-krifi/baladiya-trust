@@ -10,7 +10,8 @@ convenience, never the security boundary.
 pip install -r requirements.txt            # includes langgraph, mcp, scikit-learn: the AI assistant needs them
 python manage.py migrate
 python manage.py load_municipalities --apply   # all 350 municipalities of the 24 governorates (idempotent)
-python grpc_service/seed_demo_data.py       # Sbeitla worksite (see the header of dashboard/demo_seed.py)
+python manage.py shell -c "exec(open('grpc_service/seed_demo_data.py', encoding='utf-8').read(), {'__name__': '__main__'})"
+                                            # Sbeitla worksite (must run through manage.py shell: it uses the Django models)
 python manage.py shell -c "exec(open('dashboard/demo_seed.py', encoding='utf-8').read(), {'__name__': '__main__'})"
                                             # demo data + demo-admin / demo-auditor / demo-citizen (needs DEMO_USER_PASSWORD)
 python manage.py runserver 127.0.0.1:8000
@@ -100,7 +101,7 @@ right-to-left. Text without a translation falls back to French, then English.
 | `/api/v1/admin/registration-requests/` (list, detail, `document/`, `approve/`, `reject/`, `request-info/`) | NATIONAL_ADMIN | review; locked, no self-approval, step-up password for NATIONAL_ADMIN |
 | `/api/v1/admin/service-accounts/` (list, detail, `rotate/`, `revoke/`) | NATIONAL_ADMIN | expiry, rotation and revocation; revoked or expired accounts are refused on every request |
 | `GET /api/v1/projects/assigned/` | contractors | projects they are explicitly assigned to; `milestones/{id}/submit-progress/` refuses verified milestones |
-| `POST /api/v1/agent/run/`, `/ask/`, `/decide/`, `GET /agent/status/` | humans (run/decide: approvers in scope) | the LangGraph agent; answers **503** when langgraph is not installed |
+| `POST /api/v1/agent/run/`, `/ask/`, `/decide/`, `GET /agent/status/` | humans (run/decide: approvers in scope) | the LangGraph agent; answers **503** when langgraph is not installed. Same functions and rules as Person B's `/api/v1/agent-executions/run/` and `/{id}/decide/` (both call `agent/service.py`) |
 
 Login is throttled (`LOGIN_THROTTLE_RATE`, default 30/min). The new settings are listed in `.env.example`.
 

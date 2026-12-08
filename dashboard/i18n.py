@@ -217,7 +217,6 @@ T = {
     "public_projects_sub": {"fr": "ouverts à tous, sans compte · ni coordonnées exactes ni données personnelles",
                             "en": "open to everyone, no account needed · no exact coordinates or personal data",
                             "ar": "متاحة للجميع دون حساب · دون إحداثيات دقيقة أو بيانات شخصية"},
-    "search": {"fr": "Rechercher", "en": "Search", "ar": "بحث"},
     "pp_projects": {"fr": "Projets", "en": "Projects", "ar": "المشاريع"},
     "pp_in_munis": {"fr": "dans {n} commune(s)", "en": "in {n} municipalities", "ar": "في {n} بلدية"},
     "pp_contracted": {"fr": "Montant des contrats", "en": "Contracted", "ar": "قيمة العقود"},

@@ -14,6 +14,44 @@ from dashboard.ui import charts, maps
 from dashboard.ui import components as ui
 from dashboard.ui import theme
 
+# Person B's completion forecast (ml/forecast.py): status -> (French label, pill colour)
+FORECAST_LABEL = {"COMPLETED": ("Terminé", "aqua"), "ON_TRACK": ("Dans les délais", "good"),
+                  "AT_RISK": ("Risque de retard", "warning"), "LATE": ("En retard", "serious"),
+                  "STALLED": ("À l'arrêt", "critical"), "NO_TARGET_DATE": ("Sans date cible", "neutral"),
+                  "INSUFFICIENT_DATA": ("Données insuffisantes", "neutral")}
+
+
+def _forecast(insp, target_end_date, project_id):
+    """Advisory forecast from the project's inspections, or None if the ML module cannot run here."""
+    try:
+        from ml.forecast import ProgressForecaster
+
+        return ProgressForecaster().forecast(
+            pd.DataFrame({"captured_at": insp["captured_at"], "progress_pct": insp["progress_percentage"]}),
+            target_end_date, project_id)
+    except Exception:  # missing numpy / bad data: the chart still shows, without a projection
+        return None
+
+
+def _forecast_text(fc):
+    """French wording of the forecast (ml/forecast.py writes its own explanation in English)."""
+    s, pace, when = fc["status"], fc.get("pace_pct_per_week"), fc.get("predicted_completion_date")
+    when_fr = pd.Timestamp(when).strftime("%d/%m/%Y") if when else "—"
+    if s == "COMPLETED":
+        return "Les travaux sont déclarés achevés à 100 %."
+    if s == "INSUFFICIENT_DATA":
+        return f"{fc.get('points_used') or 0} inspection(s) seulement : il en faut au moins 3 pour estimer un rythme."
+    if s == "STALLED":
+        return (f"Avancement bloqué à {fc['latest_progress_pct']:.0f} % sur les dernières inspections "
+                f"({pace:.1f} points/semaine) : aucune date d'achèvement ne peut être projetée.")
+    text = f"À {pace:.1f} points/semaine ({fc['latest_progress_pct']:.0f} % réalisés), fin estimée vers le {when_fr}"
+    if s == "NO_TARGET_DATE":
+        return text + " (aucune date cible pour comparer)."
+    days = fc.get("days_late") or 0
+    gap = f"{-days} jours d'avance" if days < 0 else ("dans les temps" if days == 0 else f"{days} jours de retard")
+    target = pd.Timestamp(fc["target_end_date"]).strftime("%d/%m/%Y")
+    return text + f", soit {gap} sur la date cible du {target}."
+
 
 def _rows(projects, munis, anomalies):
     out = []
@@ -143,11 +181,20 @@ def _detail(p, anomalies):
             cum = settled["approved_amount_tnd"].cumsum() / float(p["contract_value_tnd"]) * 100
             fig.add_scatter(x=settled["created_at"], y=cum, mode="lines+markers", line_shape="hv",
                             name="Payé cumulé (% du contrat)", line=dict(color=theme.GOLD, width=3))
+        fc = _forecast(insp, p.get("target_end_date"), p["id"]) if not insp.empty else None
+        if fc and fc["predicted_completion_date"] and fc["status"] != "COMPLETED":
+            fig.add_scatter(x=[insp["captured_at"].iloc[-1], pd.Timestamp(fc["predicted_completion_date"])],
+                            y=[fc["latest_progress_pct"], 100], mode="lines", name="Projection au rythme actuel",
+                            line=dict(color=theme.WARNING, width=2, dash="dash"))
         if insp.empty and settled.empty:
             ui.empty("▦", "Pas encore de données", "Les inspections et règlements tracent ces courbes.")
         else:
             fig.update_layout(yaxis=dict(title="%", range=[0, 105]))
             charts.show(fig, 320, key="site_pv")
+        if fc:
+            ui.html(ui.card("Prévision d'achèvement", "ML · rythme linéaire des dernières inspections · indicatif, "
+                            "ne bloque ni ne libère aucun paiement", _forecast_text(fc),
+                            ui.pill(*FORECAST_LABEL.get(fc["status"], (fc["status"], "neutral")))))
     with tabs[2]:
         insp = state.load("inspections")
         insp = insp[insp["project"] == p["id"]] if not insp.empty else insp

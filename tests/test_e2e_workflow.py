@@ -17,8 +17,6 @@ from apps.budgeting.models import (
     ContributionType,
     FundingRound,
     FundingRoundStatus,
-    Proposal,
-    ProposalStatus,
 )
 from apps.budgeting.services import allocate_budget_to_project, compute_qf_standard_v1
 from apps.governance.models import (

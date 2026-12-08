@@ -128,10 +128,13 @@ class AgentStatusView(APIView):
 
     def get(self, request):
         import importlib.util
-        import os
 
         available = all(importlib.util.find_spec(m) is not None for m in ("langgraph", "langchain_core"))
-        provider = os.getenv("LLM_PROVIDER", "").lower() or ("groq" if os.getenv("GROQ_API_KEY") else "none")
+        provider = "none"
+        if importlib.util.find_spec("dotenv") is not None:
+            from agent.llm import configured_provider
+
+            provider = configured_provider()
         return Response({"agent_available": available,
                          "llm_provider": provider if provider in ("groq", "ollama") else "offline",
                          "offline_mode": provider not in ("groq", "ollama")})

@@ -44,7 +44,7 @@ BLUE_RAMP = ["#0F2236", "#17324D", "#2E5478", "#5B7DB1", "#9DB4D6"]
 
 
 def kind_color(kind):
-    return {"good": GOOD, "warning": WARNING, "serious": SERIOUS, "critical": CRITICAL,
+    return {"good": GOOD, "warning": WARNING, "warn": WARNING, "serious": SERIOUS, "critical": CRITICAL,
             "info": INFO, "neutral": INK_3, "violet": VIOLET, "aqua": TEAL, "gold": GOLD,
             "navy": NAVY}.get(kind, INK_3)
 

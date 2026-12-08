@@ -39,6 +39,8 @@ Baladiya-Trust is a multi-protocol Tunisian civic-tech platform that lets citize
 
 ## Quickstart — Windows PowerShell (Backend Local Setup)
 
+For the complete run (blockchain, dashboard, telemetry, demo accounts) and a guided tour, see [`docs/RUN_GUIDE.md`](docs/RUN_GUIDE.md).
+
 ```powershell
 # 1. Create environment file (never commit .env)
 Copy-Item .env.example .env
@@ -95,6 +97,7 @@ Useful service commands:
 - **Channels WebSocket:** `ws/municipalities/<municipality_id>/events/`
 
 ### Documentation Index
+- [`docs/RUN_GUIDE.md`](docs/RUN_GUIDE.md) — **Start here:** run the whole platform (local or Docker) and walk through it role by role
 - [`docs/domain-uml.md`](docs/domain-uml.md) — ERD, end-to-end sequence diagram, canonical status enums, and QF semantics
 - [`docs/auth-and-rbac.md`](docs/auth-and-rbac.md) — Official 4 roles, JWT claims, municipal scoping, and contractor rules
 - [`docs/api-contracts.md`](docs/api-contracts.md) — REST v1 endpoints, filters, and permissions

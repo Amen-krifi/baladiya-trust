@@ -13,7 +13,7 @@ blocks or releases money. Thresholds are in ml/config.py.
 """
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 
 import numpy as np
 import pandas as pd

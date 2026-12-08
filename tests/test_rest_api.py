@@ -28,7 +28,6 @@ from apps.governance.models import (
 )
 from apps.integrations.models import SettlementRecord, SettlementStatus
 from apps.works.models import (
-    AnomalyEvent,
     AnomalyReviewStatus,
     AnomalySeverity,
     ContractorAssignment,

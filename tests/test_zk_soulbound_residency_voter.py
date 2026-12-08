@@ -4,7 +4,6 @@ import json
 import uuid
 from datetime import datetime, timedelta, timezone
 
-import pytest
 
 from agent.skills.quadratic_funding_math import QuadraticFundingMathSkill
 from agent.skills.zk_soulbound_residency_voter import ZKSoulboundResidencyVoterSkill

@@ -47,7 +47,6 @@ def render_notifications():
 
 
 def render_profile():
-    u = state.user()
     ui.page_header(t("profile"), "Vos informations. Le rôle et le périmètre sont gérés par un administrateur.",
                    t("nav_account"))
     state.show_flash()

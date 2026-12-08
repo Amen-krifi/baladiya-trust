@@ -94,8 +94,8 @@ def _support(props, rounds, contribs):
         st.warning(f"Could not check your voting credential: {cred}")
         cred = {}
     if cred.get("eligible"):
-        ui.html(f'<div class="bt-note">🪪 <b>Residency credential active</b> (checked on-chain). Only a commitment is '
-                f'stored on the blockchain, never your identity.</div>')
+        ui.html('<div class="bt-note">🪪 <b>Residency credential active</b> (checked on-chain). Only a commitment is '
+                'stored on the blockchain, never your identity.</div>')
     else:
         reason = cred.get("reason", "UNKNOWN")
         ui.html(f'<div class="bt-note">🪪 <b>No active residency credential</b> ({ui.e(reason)}). A national admin '

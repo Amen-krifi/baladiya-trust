@@ -29,7 +29,6 @@ The skill is READ-ONLY: it never records the vote. When ELIGIBLE it returns `par
 which Person A's backend sends with LedgerService.record_participation (relayer role).
 """
 import os
-import uuid
 from datetime import datetime, timezone
 
 from .base import BaseAgentSkill

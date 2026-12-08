@@ -21,7 +21,6 @@ Output: a list of dicts in the exact shape of Amen's `AnomalyEvent` model.
 import uuid
 from datetime import datetime, timezone
 
-import numpy as np
 import pandas as pd
 from sklearn.ensemble import IsolationForest
 

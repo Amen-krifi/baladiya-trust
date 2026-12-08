@@ -332,6 +332,13 @@ def test_agent_status_never_leaks_keys(town, monkeypatch):
     assert APIClient().get("/api/v1/agent/status/").status_code == 401
 
 
+def test_agent_status_treats_placeholder_key_as_offline(town, monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "replace-with-your-groq-api-key")
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    r = client(town["citizen"]).get("/api/v1/agent/status/")
+    assert r.status_code == 200 and r.data["llm_provider"] == "offline" and r.data["offline_mode"] is True
+
+
 # ------------------------------------------------------------------ data commands
 def test_load_municipalities_adds_all_350_once_and_skips_existing(town):
     from django.core.management import call_command

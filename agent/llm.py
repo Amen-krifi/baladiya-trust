@@ -16,9 +16,23 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+def _groq_key_set() -> bool:
+    """True only for a real key: an empty value or the .env.example placeholder counts as no key."""
+    key = os.getenv("GROQ_API_KEY", "").strip()
+    return bool(key) and not key.lower().startswith(("replace-with", "changeme", "your-"))
+
+
+def configured_provider() -> str:
+    """'groq', 'ollama' or 'none'. Groq needs a real key; without one the agent runs offline (templates)."""
+    provider = os.getenv("LLM_PROVIDER", "").strip().lower() or ("groq" if _groq_key_set() else "none")
+    if provider == "groq" and not _groq_key_set():
+        return "none"
+    return provider if provider in ("groq", "ollama") else "none"
+
+
 def get_llm():
     """Return a LangChain chat model, or None when no LLM is configured / available."""
-    provider = os.getenv("LLM_PROVIDER", "").lower() or ("groq" if os.getenv("GROQ_API_KEY") else "none")
+    provider = configured_provider()
     try:
         if provider == "groq":
             from langchain_groq import ChatGroq

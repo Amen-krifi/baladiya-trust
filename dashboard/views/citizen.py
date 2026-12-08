@@ -12,7 +12,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from dashboard import data, nav, state
-from dashboard.i18n import is_rtl, t
+from dashboard.i18n import t
 from dashboard.ui import charts, maps
 from dashboard.ui import components as ui
 from dashboard.ui import theme

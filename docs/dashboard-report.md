@@ -70,9 +70,10 @@ to the sign-up payloads in `test_auth_and_permissions.py`, `test_public_signup.p
 
 ## 8. Test results
 
-- Backend suite (SQLite + local Anvil): **398 passed, 1 skipped**, 0 failed (16 min).
-- `tests/test_grpc_server.py`, `test_http_backend.py`, `test_simulator.py` are not collected locally because
-  the `grpc` package is not installed in this environment.
+- Full suite after merging `main` (SQLite + local Anvil, gRPC tests included): **446 passed, 1 skipped**,
+  0 failed (19 min). Earlier the same day, before the merge and without `grpcio`: 398 passed, 1 skipped.
+- `forge test`: 55 passed. gRPC server + simulator against the live backend: 16/17 scenarios as expected (the
+  17th, `unconfigured_project`, exists only with the in-memory stand-ins), realistic reports stored.
 - Streamlit `AppTest` against the live backend: every page for national admin, regional auditor and citizen,
   the service monitor, the contractor page, and the sign-in flows (citizen, auditor request, pending login
   message, request tracking, service request, admin approval, one-time credentials not kept in session state):
@@ -99,3 +100,31 @@ streamlit run dashboard/app.py
 
 Set `BACKEND_API_URL` for Streamlit, and `DASHBOARD_DEMO_MODE=1` only for a local demo. For an empty database,
 create the first national admin with `bootstrap_national_admin` (see `docs/dashboard-platform.md`).
+
+## 11. Project-wide review (8 December, evening)
+
+After merging the latest `main` (Person B's forecast, agent endpoints and MCP updates), every part was checked:
+Django `check` and `makemigrations --check`, `ruff`, `forge test` (55 passed), `docker compose config`, the n8n
+JSON files, the gRPC server + simulator against the real backend, the MCP demo client, every dashboard page for
+every role, and the full test suite (result in section 8).
+
+Mistakes found and fixed:
+
+| Where | Problem | Fix |
+|---|---|---|
+| `.env.example`, `agent/llm.py`, `apps/api/agent_views.py` | a fresh `.env` (placeholder `GROQ_API_KEY`, `LLM_PROVIDER=groq`) made the agent call Groq with a fake key and the status say "groq" | the placeholder counts as no key: offline mode, templates; `LLM_PROVIDER` empty in the example; test added |
+| `dashboard/views/sites.py` | Person B's completion forecast was only in an unused page (`works.py`) | shown on **Chantiers → Avancement vs paiements**: dashed projection + French status and explanation |
+| `dashboard/ui/theme.py` | pills with colour `warn` (pending requests, declared progress) were grey | `warn` accepted as an alias of `warning` |
+| `dashboard/i18n.py` | key `search` defined twice (the second, without Darja, won) | duplicate removed |
+| `docs/dashboard-platform.md` | `python grpc_service/seed_demo_data.py` crashes (`No module named 'apps'`) | run through `manage.py shell`, like the other seed |
+| `docs/api-contracts.md` | two sets of agent endpoints looked like duplicates | documented: both call the same `agent/service.py` functions with the same rules |
+| several files | unused imports / variable (`ruff` F401, F541, F841) | removed |
+
+Checked and correct: municipality scoping in every viewset; `AllowAny` only on sign-in, sign-up, account requests,
+password reset and public aggregates; the agent's human gate (only auditors and national admins decide, above
+100,000 TND only a national admin; the AI never approves); the MCP tools are all read-only; placeholder
+blockchain keys are ignored. Known and left as is: `tests/blockchain/test_dashboard_endpoints.py` re-declares an
+imported pytest fixture (lint warning only); the `unconfigured_project` simulator scenario exists only with the
+in-memory stand-ins.
+
+How to run and demo everything: `docs/RUN_GUIDE.md`.

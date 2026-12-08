@@ -7,7 +7,7 @@ citizens and auditors, step-up password to grant NATIONAL_ADMIN, no self-demotio
 import pandas as pd
 import streamlit as st
 
-from dashboard import data, state
+from dashboard import state
 from dashboard.i18n import t
 from dashboard.ui import components as ui
 

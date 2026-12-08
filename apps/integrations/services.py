@@ -6,7 +6,6 @@ and financial/state invariants instead of mutating database tables directly.
 """
 
 from datetime import timedelta
-from decimal import Decimal
 import logging
 import re
 from typing import Callable
